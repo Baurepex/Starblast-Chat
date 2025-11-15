@@ -1,8 +1,7 @@
 # Starblast Chat - Whitelist
 # Ein Code pro Zeile, 9-stellig (Zahlen + Buchstaben)
 
-A3K9X7M2B # für Player1
-K8L2P9X4N # für TestUser
+
 Q7R3M5T8W # für Admin
 
 A9K7T2M5Q # für Hazard
