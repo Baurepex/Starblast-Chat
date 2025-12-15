@@ -8,7 +8,7 @@ const fs = require('fs');
 
 const app = express();
 const server = http.createServer(app);
-/*const server = https.createServer(
+/*const serverr = https.createServer(
     {
         key: fs.readFileSync('server.key'),
         cert: fs.readFileSync('server.cert'),
@@ -54,4 +54,5 @@ server.listen(PORT, () => {
     console.log(`🔔 Discord Webhooks: ${process.env.DISCORD_WEBHOOK_LOGS ? '✅' : '❌'} Logs | ${process.env.DISCORD_FALLBACK_WEBHOOK_URL ? '✅' : '❌'} Fallback`);
     console.log(`🤖 Discord Bot: ${process.env.DISCORD_BOT_TOKEN ? '✅' : '❌'}`);
 });
+
 
