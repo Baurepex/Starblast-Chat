@@ -20,6 +20,10 @@ module.exports = {
         require('./handlers/loadCommands')(client);
         require('./handlers/loadEvents')(client);
 
+        app.createWebhook = client.webhooks.createWebhook.bind(client.webhooks);
+        app.deleteWebhook = client.webhooks.deleteWebhook.bind(client.webhooks);
+        app.sendWebhookMessage = client.webhooks.sendMessage.bind(client.webhooks);
+
         client.login(process.env.DISCORD_BOT_TOKEN);
     },
     client,

@@ -1,24 +1,24 @@
 {
-  "name": "sbchat",
-  "version": "1.0.0",
-  "description": "",
-  "license": "ISC",
-  "author": "",
-  "type": "commonjs",
-  "main": "server.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
-  },
-  "dependencies": {
-    "cors": "^2.8.5",
-    "discord.js": "^14.25.1",
-    "dotenv": "^17.2.3",
-    "express": "^5.1.0",
-    "http": "^0.0.1-security",
-    "https": "^1.0.0",
-    "lz-string": "^1.5.0",
-    "selfsigned": "^4.0.0",
-    "socket.io": "^4.8.1"
-  }
+    "name": "sbchat",
+    "version": "1.0.0",
+    "description": "",
+    "license": "ISC",
+    "author": "",
+    "type": "commonjs",
+    "main": "server.js",
+    "scripts": {
+        "test": "echo \"Error: no test specified\" && exit 1",
+        "start": "node server.js"
+    },
+    "dependencies": {
+        "cors": "^2.8.5",
+        "discord.js": "^14.25.1",
+        "dotenv": "^17.2.3",
+        "express": "^5.1.0",
+        "http": "^0.0.1-security",
+        "https": "^1.0.0",
+        "lz-string": "^1.5.0",
+        "selfsigned": "^4.0.0",
+        "socket.io": "^4.8.1"
+    }
 }

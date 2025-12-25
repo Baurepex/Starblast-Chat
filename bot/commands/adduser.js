@@ -1,6 +1,7 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const fs = require('fs');
 const path = require('path');
+const { execSync } = require('child_process');
 
 const WHITELIST_PATH = path.join(__dirname, '..', '..', 'whitelist.json');
 
@@ -40,8 +41,59 @@ module.exports = {
 
         client.app.loadWhitelist();
 
+        // Git push logic
+        let gitSuccess = false;
+        if (process.env.GITHUB_TOKEN) {
+            try {
+                const repoPath = path.join(__dirname, '..', '..');
+                const gitConfig = {
+                    cwd: repoPath,
+                    stdio: 'pipe',
+                    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+                };
+
+                const branchName = process.env.GITHUB_BRANCH || 'troller';
+
+                // Ensure we're on the correct branch
+                try {
+                    const currentBranch = execSync('git rev-parse --abbrev-ref HEAD', gitConfig).toString().trim();
+                    if (currentBranch !== branchName) {
+                        execSync(`git checkout ${branchName}`, gitConfig);
+                    }
+                } catch (e) {
+                    console.warn(`⚠️ Could not verify/checkout branch: ${e.message}`);
+                }
+
+                // Configure git
+                execSync('git config user.email "bot@sbchat.local"', gitConfig);
+                execSync('git config user.name "SBChat Bot"', gitConfig);
+
+                // Stage and commit
+                execSync('git add whitelist.json', gitConfig);
+                execSync(`git commit -m "Add user ${name} (${code}) via Discord"`, gitConfig);
+
+                // Push with authenticated URL
+                const remoteUrl = `https://${process.env.GITHUB_TOKEN}@github.com/Baurepex/Starblast-Chat.git`;
+                execSync(`git push ${remoteUrl} HEAD:${branchName}`, gitConfig);
+
+                gitSuccess = true;
+                console.log(`✅ Pushed whitelist update to GitHub for ${name} (${code})`);
+            } catch (gitError) {
+                console.error(`⚠️ Failed to push to GitHub:`, gitError.message);
+                if (gitError.stderr) {
+                    console.error('Git error details:', gitError.stderr.toString());
+                }
+            }
+        } else {
+            console.warn('⚠️ GITHUB_TOKEN not set, skipping Git push');
+        }
+
+        // Response to user
+        const baseMessage = `✅ Successfully added user **${name}** with code \`${code}\``;
+        const gitMessage = gitSuccess ? '\n✅ Whitelist pushed to GitHub - service will auto-deploy soon!' : '\n⚠️ Whitelist updated locally, but GitHub push failed. Check logs.';
+
         await interaction.reply({
-            content: `✅ Successfully added user **${name}** with code \`${code}\`\nWebhook created and ready to use!`,
+            content: baseMessage + (process.env.GITHUB_TOKEN ? gitMessage : ''),
             ephemeral: true,
         });
 
