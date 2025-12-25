@@ -55,13 +55,3 @@ server.listen(PORT, () => {
     console.log(`🔔 Discord Webhooks: ${process.env.DISCORD_WEBHOOK_LOGS ? '✅' : '❌'} Logs | ${process.env.DISCORD_FALLBACK_WEBHOOK_URL ? '✅' : '❌'} Fallback`);
     console.log(`🤖 Discord Bot: ${process.env.DISCORD_BOT_TOKEN ? '✅' : '❌'}`);
 });
-
-
-
-
-const {Client} = require('discord.js');
-
-
-
-
-require('./test')(Client);
