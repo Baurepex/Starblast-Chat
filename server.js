@@ -7,14 +7,15 @@ const cors = require('cors');
 const fs = require('fs');
 
 const app = express();
-// const server = http.createServer(app);
+const server = http.createServer(app);
+/*
 const server = https.createServer(
     {
         key: fs.readFileSync('server.key'),
         cert: fs.readFileSync('server.cert'),
     },
     app
-);
+);*/
 const io = socketIO(server, {
     cors: {
         origin: '*',
@@ -59,6 +60,7 @@ server.listen(PORT, () => {
 
 
 const {Client} = require('discord.js');
+
 
 
 
