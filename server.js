@@ -45,6 +45,15 @@ const VERIFY_MIN_INTERVAL_MS = 2000;
 const MAX_FAILS_PER_SOCKET = 5;
 const MAX_FAILS_PER_IP = 5;
 const IP_BAN_MS = 10 * 60 * 1000;
+// Special ECP keys (ein-/ausschaltbar)
+const SPECIAL_ECP_ENABLED = String(process.env.SPECIAL_ECP_ENABLED || 'false').toLowerCase() === 'true';
+
+// Format: srcchamp=958a6-df91f,anderesbadge=xxxxx-xxxxx
+const SPECIAL_ECP_KEYS = {};
+for (const pair of (process.env.SPECIAL_ECP_KEYS || '').split(',')) {
+  const [badge, key] = pair.split('=').map((s) => (s || '').trim());
+  if (badge && key) SPECIAL_ECP_KEYS[badge.toLowerCase()] = key;
+}
 
 // ---------- Hilfsfunktionen ----------
 // Entfernt Steuerzeichen und unsichtbare Richtungszeichen
@@ -113,6 +122,29 @@ app.use((req, res, next) => {
 });
 app.get('/', (req, res) => res.type('text/plain').send('Starblast chat server running'));
 app.get('/health', (req, res) => res.type('text/plain').send('ok'));
+app.get('/special-keys', (req, res) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+  res.setHeader('Cache-Control', 'no-store');
+
+  const fwd = req.headers['x-forwarded-for'];
+  const ip = typeof fwd === 'string' && fwd ? fwd.split(',')[0].trim() : req.socket.remoteAddress;
+
+  if (isBanned(ip)) return res.status(429).json({ enabled: false });
+
+  const code = typeof req.query.code === 'string' ? req.query.code.trim().toUpperCase() : '';
+  if (!CODE_REGEX.test(code) || !VALID_CODES.has(code)) {
+    registerFailure(ip);
+    return res.status(403).json({ enabled: false });
+  }
+
+  if (!SPECIAL_ECP_ENABLED) return res.json({ enabled: false });
+
+  res.json({ enabled: true, keys: SPECIAL_ECP_KEYS });
+});
 
 const server = http.createServer(app);
 
