@@ -250,12 +250,26 @@ io.on('connection', (socket) => {
     io.to('verified').emit('newMessage', payload);
   });
 
+  // ----- Position (Ally-Radar) -----
+  let lastPos = 0;
+  socket.on('allyPos', (data) => {
+    const user = users.get(socket.id);
+    if (!user) return;
+    const now = Date.now();
+    if (now - lastPos < 80) return;
+    lastPos = now;
+    const x = Number(data && data.x), y = Number(data && data.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    socket.to('verified').emit('allyPos', { id: socket.id, x, y, name: user.username });
+  });
+
   // ----- Verbindung getrennt -----
   socket.on('disconnect', () => {
     const user = users.get(socket.id);
     if (!user) return;
     users.delete(socket.id);
     io.to('verified').emit('userLeft', { message: user.username + ' left the chat' });
+    socket.to('verified').emit('allyGone', { id: socket.id });
     broadcastOnline();
   });
 });
