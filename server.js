@@ -247,6 +247,7 @@ io.on('connection', (socket) => {
     users.set(socket.id, { username });
 
     socket.emit('verifySuccess', { message: 'Verified' });
+    socket.emit('nameStyles', [...users.entries()].filter(([id,u]) => id !== socket.id && u.nameStyle).map(([id,u]) => ({id, name:u.styleName || u.username, gid:u.gid, style:u.nameStyle})));
     socket.emit('welcome', {
       onlineUsers: [...users.values()].map((u) => u.username),
       history
@@ -295,6 +296,7 @@ io.on('connection', (socket) => {
   const squadAlertMessages = Object.freeze({
     sun: 'Everyone, meet at the sun!',
     leader: 'Everyone, meet at the leader!',
+    leaderAttack: 'Everyone, attack the leader!',
     help: 'I need help!'
   });
   socket.on('squadAlert', (data) => {
@@ -312,6 +314,25 @@ io.on('connection', (socket) => {
     });
   });
 
+  // Cosmetics are exchanged only between verified clients and are strictly bounded.
+  let lastNameStyleAt = 0;
+  socket.on('nameStyle', data => {
+    const user = users.get(socket.id), now = Date.now();
+    if (!user || !data || !data.style || now - lastNameStyleAt < 500) return;
+    const st = data.style;
+    const hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+    if (!hex(st.color1) || !hex(st.color2) || !hex(st.accent) || !['Arial','Georgia','Verdana','Courier New','Trebuchet MS','Impact'].includes(st.font) || !['none','plate','sweep','neon','chevron','split','scan','image'].includes(st.banner)) return;
+    let image = '';
+    if (st.banner === 'image') {
+      if (typeof st.image !== 'string' || st.image.length > 6500 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(st.image)) return;
+      image = st.image;
+    }
+    lastNameStyleAt = now;
+    user.nameStyle = {enabled: st.enabled === true, color1:st.color1, color2:st.color2, accent:st.accent, font:st.font, banner:st.banner, image};
+    user.styleName = cleanName(data.name) || user.username;
+    socket.to('verified').emit('nameStyle', {id:socket.id, name:user.styleName, gid:user.gid, style:user.nameStyle});
+  });
+
   // ----- Position (Ally-Radar) -----
   let lastPos = 0;
   socket.on('allyPos', (data) => {
@@ -324,7 +345,10 @@ io.on('connection', (socket) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const out = { id: socket.id, x, y, name: user.username };
     const gid = Number(data && data.gid);
-    if (Number.isInteger(gid) && gid >= 0 && gid <= 255) out.gid = gid;
+    if (Number.isInteger(gid) && gid >= 0 && gid <= 255) {
+      out.gid = gid;
+      if (user.gid !== gid) { user.gid = gid; if (user.nameStyle) socket.to('verified').emit('nameStyle', {id:socket.id, name:user.styleName || user.username, gid, style:user.nameStyle}); }
+    }
     socket.to('verified').emit('allyPos', out);
   });
 
