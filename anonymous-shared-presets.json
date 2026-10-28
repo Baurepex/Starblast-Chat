@@ -2,7 +2,7 @@
   "version": 1,
   "presets": [
     {
-      "name": "Rashaz",
+      "name": "Ʀᴀꜱʜᴀᴢ",
       "preset": {
         "badge": "empire",
         "finish": "alloy",
@@ -119,16 +119,6 @@
         "laser": "3",
         "shipColor": "192",
         "lastNickname": "₲ŁⱤ⇝₲ɄȻȻƗ ⚓"
-      }
-    },
-    {
-      "name": "ECP TEST",
-      "preset": {
-        "badge": "http://starblast.io/ecp/srcchamp.png",
-        "finish": "kurtrenkleri",
-        "laser": "3",
-        "shipColor": "192",
-        "lastNickname": "ECP Test"
       }
     },
     {
