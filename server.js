@@ -321,14 +321,16 @@ io.on('connection', (socket) => {
     if (!user || !data || !data.style || now - lastNameStyleAt < 500) return;
     const st = data.style;
     const hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
-    if (!hex(st.color1) || !hex(st.color2) || !hex(st.accent) || !['Arial','Georgia','Verdana','Courier New','Trebuchet MS','Impact'].includes(st.font) || !['none','plate','sweep','neon','chevron','split','scan','image'].includes(st.banner)) return;
+    const fonts = ['Arial','Georgia','Verdana','Courier New','Trebuchet MS','Impact','Exo 2','Orbitron','Bebas Neue','Press Start 2P','Monoton','Faster One','Bungee Shade','Rubik Glitch','Cinzel','Righteous','Nosifer','Black Ops One','Creepster','Butcherman','Pirata One','UnifrakturCook','Metal Mania','Great Vibes','Sacramento','Dancing Script','Pacifico','Lobster','Bangers','Luckiest Guy','Fredoka One','Permanent Marker','Wallpoet','Aldrich','Jura','Zen Dots','Tilt Warp','Rubik Wet Paint','Rubik Iso','Rubik Spray Paint','Rubik Vinyl','Bungee Inline','Bungee Spice','Fascinate','Frijole','Trade Winds'];
+    if (!hex(st.color1) || !hex(st.color2) || !hex(st.accent) || !fonts.includes(st.font) || !['none','plate','sweep','neon','chevron','split','scan','image'].includes(st.banner)) return;
     let image = '';
     if (st.banner === 'image') {
       if (typeof st.image !== 'string' || st.image.length > 6500 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(st.image)) return;
       image = st.image;
     }
     lastNameStyleAt = now;
-    user.nameStyle = {enabled: st.enabled === true, color1:st.color1, color2:st.color2, accent:st.accent, font:st.font, banner:st.banner, image};
+    const opacity = Number.isFinite(st.opacity) ? Math.max(0.1, Math.min(1, st.opacity)) : 0.75;
+    user.nameStyle = {enabled: st.enabled === true, color1:st.color1, color2:st.color2, accent:st.accent, font:st.font, banner:st.banner, image, opacity};
     user.styleName = cleanName(data.name) || user.username;
     socket.to('verified').emit('nameStyle', {id:socket.id, name:user.styleName, gid:user.gid, style:user.nameStyle});
   });
