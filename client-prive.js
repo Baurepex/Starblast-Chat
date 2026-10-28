@@ -180,7 +180,7 @@ window.__squadStyle = (() => {
     const TAG = "[SB PRESETS]";
 
     /** true = verbose console output (packets, drawn texts). */
-    const DEBUG = false;
+    const DEBUG = true;
 
     const log = (...args) => console.log(TAG, ...args);
     const debug = (...args) => DEBUG && console.log(TAG, ...args);
