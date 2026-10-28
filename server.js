@@ -260,7 +260,10 @@ io.on('connection', (socket) => {
     lastPos = now;
     const x = Number(data && data.x), y = Number(data && data.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    socket.to('verified').emit('allyPos', { id: socket.id, x, y, name: user.username });
+    const out = { id: socket.id, x, y, name: user.username };
+    const gid = Number(data && data.gid);
+    if (Number.isInteger(gid) && gid >= 0 && gid <= 255) out.gid = gid;
+    socket.to('verified').emit('allyPos', out);
   });
 
   // ----- Verbindung getrennt -----
