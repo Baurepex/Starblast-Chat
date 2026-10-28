@@ -450,6 +450,26 @@
         "shipColor": "258",
         "lastNickname": "₲ⱠⱤ ⇝"
       }
+    },
+    {
+      "name": "Rashaz",
+      "preset": {
+        "badge": "empire",
+        "finish": "alloy",
+        "laser": "1",
+        "shipColor": "0",
+        "lastNickname": "ɢᴏҒ Ʀᴀꜱʜᴀᴢ"
+      }
+    },
+    {
+      "name": "ECP TEST",
+      "preset": {
+        "badge": "http://starblast.io/ecp/srcchamp.png",
+        "finish": "kurtrenkleri",
+        "laser": "3",
+        "shipColor": "192",
+        "lastNickname": "ECP Test"
+      }
     }
   ]
 }
