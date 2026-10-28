@@ -13,6 +13,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+const sharedPresets = require('./shared-presets').createStore();
 
 // ---------- Konfiguration ----------
 const PORT = process.env.PORT || 3000;
@@ -189,7 +190,7 @@ const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: { origin: ALLOWED_ORIGINS, methods: ['GET', 'POST'] },
-  maxHttpBufferSize: 10000, // 10 KB reichen locker für Chat-Nachrichten
+  maxHttpBufferSize: 3000000, // Original banner images up to 2 MB, base64 encoded.
   allowRequest: (req, callback) => {
     const origin = req.headers.origin;
     callback(null, !!origin && ALLOWED_ORIGINS.includes(origin));
@@ -252,6 +253,10 @@ io.on('connection', (socket) => {
       onlineUsers: [...users.values()].map((u) => u.username),
       history
     });
+    socket.emit('sharedPresetsStatus', {available:sharedPresets.enabled});
+    if (sharedPresets.enabled) sharedPresets.list().then(presets => {
+      if (users.has(socket.id)) socket.emit('sharedPresets', {presets});
+    }).catch(() => socket.emit('sharedPresetsError', {message:'Shared presets could not be loaded.'}));
 
     if (!wasVerified) {
       socket.to('verified').emit('userJoined', { message: username + ' joined the chat' });
@@ -326,7 +331,7 @@ io.on('connection', (socket) => {
     if (!hex(st.color1) || !hex(st.color2) || !hex(st.accent) || !fonts.includes(st.font) || !['none','plate','sweep','neon','chevron','split','scan','image'].includes(st.banner)) return;
     let image = '';
     if (st.banner === 'image') {
-      if (typeof st.image !== 'string' || st.image.length > 6500 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(st.image)) return;
+      if (typeof st.image !== 'string' || st.image.length > Math.ceil(2097152 / 3) * 4 + 32 || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(st.image)) return;
       image = st.image;
     }
     lastNameStyleAt = now;
@@ -334,6 +339,23 @@ io.on('connection', (socket) => {
     user.nameStyle = {enabled: st.enabled === true, color1:st.color1, color2:st.color2, accent:st.accent, font:st.font, banner:st.banner, image, opacity};
     user.styleName = cleanName(data.name) || user.username;
     socket.to('verified').emit('nameStyle', {id:socket.id, name:user.styleName, gid:user.gid, style:user.nameStyle});
+  });
+
+  socket.on('sharePresets', data => {
+    if (!users.has(socket.id) || !sharedPresets.enabled || !Array.isArray(data) || !data.length || data.length > 100) return;
+    const entries = [];
+    for (const item of data) {
+      if (!item || typeof item.name !== 'string' || !item.preset || typeof item.preset !== 'object') continue;
+      const name = item.name.replace(STRIP_CHARS, '').trim().slice(0,80);
+      const preset = {};
+      for (const key of ['badge','finish','laser','shipColor','lastNickname']) {
+        const value = item.preset[key];
+        if (value === null || typeof value === 'string' && value.length <= 80 || typeof value === 'number' && Number.isFinite(value)) preset[key] = value;
+      }
+      if (name && Object.keys(preset).length) entries.push({name,preset});
+    }
+    if (!entries.length) return;
+    sharedPresets.addMany(entries).then(presets => io.to('verified').emit('sharedPresets', {presets})).catch(() => socket.emit('sharedPresetsError', {message:'Shared presets could not be saved.'}));
   });
 
   // ----- Position (Ally-Radar) -----
