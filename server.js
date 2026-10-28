@@ -279,6 +279,7 @@ io.on('connection', (socket) => {
     sendTimes.push(now);
 
     const payload = {
+      id: socket.id,
       username: user.username, // Name kommt vom Server, nicht aus der Nachricht
       message,
       nameColor: cleanColor(data && data.nameColor)
