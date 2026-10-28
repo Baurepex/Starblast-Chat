@@ -148,6 +148,7 @@ window.__squadStyle = (() => {
         const matches = [...remote.values()].filter(d => d.name === name && d.style.enabled);
         return matches.length === 1 ? matches[0].style : null;
     }
+    function byId(id) { const record = remote.get(id); return record && record.style.enabled ? record.style : null; }
     function getImage(source) {
         if (!source) return null;
         if (!images.has(source)) { const img = new Image(); img.src = source; images.set(source, img); }
@@ -163,7 +164,7 @@ window.__squadStyle = (() => {
         element.style.color = 'transparent';
     }
     loadFont(read().font);
-    return { read, save, set, get, byName, getImage, applyElement, loadFont, fonts, drop: id => remote.delete(id), clear: () => remote.clear() };
+    return { read, save, set, get, byName, byId, getImage, applyElement, loadFont, fonts, drop: id => remote.delete(id), clear: () => remote.clear() };
 })();
 
 // =====================================================================
@@ -737,18 +738,13 @@ window.__squadStyle = (() => {
                 return text;
             }
 
-            // Script user: own marker for you, otherwise the normal one.
-            let mark = "";
-
-            if (sameName) {
-                if (cfg.colorSelf) mark = OWN;
-            } else if (cfg.colorEnabled) {
-                mark = MARK;
-            }
+            // A name is not an identity: two script users may copy the same
+            // name. Keep their game id on every marker and resolve self later.
+            const mark = cfg.colorEnabled || cfg.colorSelf ? MARK : '';
 
             if (!mark) return text;
 
-            d.player_name = mark + (mark === MARK ? idMark(Number(d.id)) : '') + d.player_name;
+            d.player_name = mark + (d.id == null ? '' : idMark(Number(d.id))) + d.player_name;
 
             return JSON.stringify(pkt);
         } catch (_) {
@@ -861,9 +857,14 @@ window.__squadStyle = (() => {
             let color = null;
             let glow = 0;
 
+            const markerId = idFromText(text);
+            const markerIsSelf = markerId !== null && Number.isInteger(window.__squadOwnGid) && markerId === window.__squadOwnGid;
             if (text.includes(MARK)) {
                 out = stripMarks(text);
-                if (cfg.colorEnabled) {
+                if (markerIsSelf && cfg.colorSelf) {
+                    color = cfg.colorSelfColor;
+                    glow = cfg.glowSelfSize;
+                } else if (!markerIsSelf && cfg.colorEnabled) {
                     color = cfg.color;
                     glow = cfg.glowSize;
                 }
@@ -881,7 +882,7 @@ window.__squadStyle = (() => {
             }
 
             if (boardHeaders.has(out)) window.__squadBoardCanvas = this.canvas;
-            const own = text.includes(OWN) || (!text.includes(DUP) && isOwnName(text));
+            const own = markerIsSelf || text.includes(OWN) || (!text.includes(MARK) && !text.includes(DUP) && isOwnName(text));
             const rank = out.match(/^(\d+\.\s)(.*)$/);
             const name = rank ? rank[2] : out;
             const style = (text.includes(MARK) || own) ? window.__squadStyle.get(idFromText(text), name, own) : null;
@@ -899,7 +900,11 @@ window.__squadStyle = (() => {
                         this.beginPath(); this.rect(left, top, width, height); this.clip();
                         this.globalAlpha = Number.isFinite(style.opacity) ? Math.max(0.1, Math.min(1, style.opacity)) : 0.75;
                         const image = style.banner === 'image' && window.__squadStyle.getImage(style.image);
-                        if (image) this.drawImage(image, left, top, width, height);
+                        if (image) {
+                            const iw = image.naturalWidth || image.width, ih = image.naturalHeight || image.height;
+                            const cover = Math.max(width / iw, height / ih), dw = iw * cover, dh = ih * cover;
+                            this.drawImage(image, left + (width - dw) / 2, top + (height - dh) / 2, dw, dh);
+                        }
                         else if (style.banner !== 'image') {
                             const gradient = this.createLinearGradient(left, top, left + width, top);
                             gradient.addColorStop(0, style.accent);
@@ -972,7 +977,8 @@ window.__squadStyle = (() => {
         const withStyleFont = original => function (text, ...rest) {
             if (typeof text !== 'string') return original.call(this, text, ...rest);
             const out = stripMarks(text), rank = out.match(/^(\d+\.\s)(.*)$/);
-            const own = text.includes(OWN) || (!text.includes(DUP) && isOwnName(text));
+            const gid = idFromText(text);
+            const own = (gid !== null && Number.isInteger(window.__squadOwnGid) && gid === window.__squadOwnGid) || text.includes(OWN) || (!text.includes(MARK) && !text.includes(DUP) && isOwnName(text));
             const style = (text.includes(MARK) || own) && window.__squadStyle.get(idFromText(text), rank ? rank[2] : out, own);
             if (!style || !style.enabled) return original.call(this, out, ...rest);
             const font = this.font, px = (font.match(/[\d.]+(?:px|pt)/) || ['14px'])[0];
@@ -1012,6 +1018,7 @@ window.__squadStyle = (() => {
             if (!d || typeof d.player_name !== "string") return data;
 
             myJoinName = d.player_name;
+            window.__squadOwnGid = null;
             window.__squadGameName = myJoinName;
             window.dispatchEvent(new Event('squad-name-changed'));
             markerAttached = false;
@@ -1827,10 +1834,7 @@ window.__squadStyle = (() => {
 
         // Mark script users (color + glow, otherwise emoji).
         if (player.usesScript) {
-            const isSelf =
-                  markerAttached &&
-                  myJoinName !== null &&
-                  player.name === myJoinName;
+            const isSelf = markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid;
 
             const color = isSelf
             ? cfg.colorSelf ? cfg.colorSelfColor : null
@@ -1851,7 +1855,7 @@ window.__squadStyle = (() => {
 
             name.title += isSelf ? " (you)" : " (uses the script)";
         }
-        if (player.usesScript) window.__squadStyle.applyElement(name, window.__squadStyle.get(Number(player.id), player.name, markerAttached && player.name === myJoinName));
+        if (player.usesScript) window.__squadStyle.applyElement(name, window.__squadStyle.get(Number(player.id), player.name, markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid));
 
         const top = el(
             "div",
@@ -2172,7 +2176,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
     }
 
     // textContent instead of innerHTML: messages cannot inject HTML/script
-    function addChatMessage(sender, message, nameColor) {
+    function addChatMessage(sender, message, nameColor, senderId) {
         const area = $('chat-messages');
         if (!area) return;
 
@@ -2184,7 +2188,8 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         nameEl.style.color = HEX_COLOR.test(nameColor) ? nameColor : '#ffffff';
         nameEl.style.fontWeight = state.settings && state.settings.nameBold ? 'bold' : 'normal';
         nameEl.textContent = String(sender).slice(0, 24) + ':';
-        window.__squadStyle.applyElement(nameEl, sender === getUsername() ? window.__squadStyle.read() : window.__squadStyle.byName(sender));
+        const senderStyle = senderId && state.socket && senderId === state.socket.id ? window.__squadStyle.read() : senderId ? window.__squadStyle.byId(senderId) : window.__squadStyle.byName(sender);
+        window.__squadStyle.applyElement(nameEl, senderStyle);
 
         const textEl = document.createElement('span');
         textEl.style.color = '#ffffff';
@@ -2233,7 +2238,8 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         if (!el) { el = document.createElement('div'); el.id = 'squad-alert-banner'; el.style.cssText = 'position:fixed;top:6%;left:50%;transform:translateX(-50%);z-index:10002;pointer-events:none;max-width:80vw;text-align:center;padding:12px 24px;border-radius:10px;background:rgba(5,12,18,.86);border:2px solid #35f6c1;color:white;font:bold 22px Arial,sans-serif;text-shadow:0 2px 5px black;box-shadow:0 0 18px rgba(0,0,0,.5)'; document.body.appendChild(el); }
         el.style.borderColor = data.type === 'help' ? '#ff4a4a' : '#35f6c1';
         const sender = document.createElement('span'); sender.textContent = data.username.slice(0,24);
-        window.__squadStyle.applyElement(sender, window.__squadStyle.byName(data.username));
+        const senderStyle = data.id && state.socket && data.id === state.socket.id ? window.__squadStyle.read() : data.id ? window.__squadStyle.byId(data.id) : window.__squadStyle.byName(data.username);
+        window.__squadStyle.applyElement(sender, senderStyle);
         el.replaceChildren(sender, document.createTextNode(': ' + data.message.slice(0,120)));
         el.style.display = 'block';
         clearTimeout(alertBannerTimer); alertBannerTimer = setTimeout(() => { el.style.display = 'none'; }, 6000);
@@ -2304,7 +2310,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
             if (area) area.textContent = ''; // rebuild history, no duplicates after reconnect
             updateOnlineCount(data && Array.isArray(data.onlineUsers) ? data.onlineUsers.length : 0);
             if (data && Array.isArray(data.history)) {
-                data.history.forEach((m) => addChatMessage(m.username, m.message, m.nameColor));
+                data.history.forEach((m) => addChatMessage(m.username, m.message, m.nameColor, m.id));
             }
             if (state.announceVerified) {
                 state.announceVerified = false;
@@ -2313,7 +2319,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         });
 
         socket.on('newMessage', (data) => {
-            if (state.verified && data) addChatMessage(data.username, data.message, data.nameColor);
+            if (state.verified && data) addChatMessage(data.username, data.message, data.nameColor, data.id);
         });
 
         socket.on('userJoined', (data) => {
@@ -2860,12 +2866,14 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             const url = URL.createObjectURL(file), img = new Image();
             img.onload = () => {
                 try {
-                    const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 64;
-                    let c = canvas.getContext('2d'), scale = Math.max(canvas.width / img.width, canvas.height / img.height);
-                    c.drawImage(img, (canvas.width - img.width * scale) / 2, (canvas.height - img.height * scale) / 2, img.width * scale, img.height * scale);
+                    const canvas = document.createElement('canvas');
+                    const scale = Math.min(256 / img.width, 128 / img.height, 1);
+                    canvas.width = Math.max(1, Math.round(img.width * scale)); canvas.height = Math.max(1, Math.round(img.height * scale));
+                    let c = canvas.getContext('2d');
+                    c.drawImage(img, 0, 0, canvas.width, canvas.height);
                     let data = canvas.toDataURL('image/jpeg', 0.65);
                     if (data.length > 6500) data = canvas.toDataURL('image/jpeg', 0.3);
-                    if (data.length > 6500) { canvas.width = 128; canvas.height = 32; c = canvas.getContext('2d'); scale = Math.max(128 / img.width, 32 / img.height); c.drawImage(img, (128 - img.width * scale) / 2, (32 - img.height * scale) / 2, img.width * scale, img.height * scale); data = canvas.toDataURL('image/jpeg', 0.3); }
+                    if (data.length > 6500) { canvas.width = Math.max(1, Math.round(canvas.width / 2)); canvas.height = Math.max(1, Math.round(canvas.height / 2)); c = canvas.getContext('2d'); c.drawImage(img, 0, 0, canvas.width, canvas.height); data = canvas.toDataURL('image/jpeg', 0.3); }
                     if (data.length > 6500) throw new Error('Image is still too large');
                     styleDraft.image = data; styleInput('banner').value = 'image'; styleInput('image-status').textContent = 'Picture ready.'; previewStyle();
                 } catch (_) { styleInput('image-status').textContent = 'Could not prepare this picture.'; }
@@ -3302,6 +3310,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const cam = H.cam;
         const halfH = cam.position.z * Math.tan(cam.fov * Math.PI / 360);
         const gid = H.status.id != null ? H.status.id : H.world && H.world.O1Ol1 && H.world.O1Ol1.status ? H.world.O1Ol1.status.id : undefined;
+        if (Number.isInteger(gid) && gid >= 0 && gid <= 255) window.__squadOwnGid = gid;
         return {
             core, x: H.status.x, y: H.status.y, halfW: halfH * cam.aspect, halfH, size: H.size, gid,
             io: H.size / 2,
@@ -3322,13 +3331,13 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
     const colorOf = (name) => COLORS[roles.get(name)] || COLORS.ally;
 
-    function text(x, y, color, str) {
+    function text(x, y, color, str, id) {
         ctx.font = "11px Play, Arial, sans-serif";
         ctx.textAlign = "center";
         ctx.lineWidth = 3;
         ctx.strokeStyle = "rgba(0,0,0,.8)";
         ctx.strokeText(str, x, y);
-        const nameStyle = window.__squadStyle.byName(str);
+        const nameStyle = id ? window.__squadStyle.byId(id) : window.__squadStyle.byName(str);
         if (nameStyle && nameStyle.enabled) {
             ctx.font = 'bold 11px "' + nameStyle.font + '", sans-serif';
             const width = ctx.measureText(str).width;
@@ -3345,7 +3354,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         ctx.fill();
         if (label) text(x + 8, y + 4, color, label);
     }
-    function arrow(x, y, ang, color, label) {
+    function arrow(x, y, ang, color, label, id) {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(ang);
@@ -3357,7 +3366,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         ctx.closePath();
         ctx.fill();
         ctx.restore();
-        if (label) text(x, y - 12, color, label);
+        if (label) text(x, y - 12, color, label, id);
     }
     // Opaque badge covers the native point when both positions coincide.
     function marker(x, y, color, ang, moving) {
@@ -3501,7 +3510,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             if (Math.abs(nx) > 1 || Math.abs(ny) > 1) {
                 const k = 1 / Math.max(Math.abs(nx), Math.abs(ny));
                 const ex = nx * k, ey = ny * k;
-                arrow(cx + ex * (cx - EDGE), cy + ey * (cy - EDGE), Math.atan2(ey, ex), color, a.name);
+                arrow(cx + ex * (cx - EDGE), cy + ey * (cy - EDGE), Math.atan2(ey, ex), color, a.name, id);
             }
 
             // Minimap: prefer native coordinates and smoothly transition to relay when needed.
