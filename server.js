@@ -289,6 +289,29 @@ io.on('connection', (socket) => {
     io.to('verified').emit('newMessage', payload);
   });
 
+  // Squad alerts: add this block inside io.on('connection', (socket) => { ... }).
+  // Existing verified users are stored in the `users` map.
+  let lastSquadAlertAt = 0;
+  const squadAlertMessages = Object.freeze({
+    sun: 'Everyone, meet at the sun!',
+    leader: 'Everyone, meet at the leader!',
+    help: 'I need help!'
+  });
+  socket.on('squadAlert', (data) => {
+    const user = users.get(socket.id);
+    if (!user || !data || typeof data.type !== 'string') return;
+    if (data.type !== 'custom' && !Object.prototype.hasOwnProperty.call(squadAlertMessages, data.type)) return;
+    const message = data.type === 'custom' ? cleanMessage(data.message).slice(0, 120) : squadAlertMessages[data.type];
+    if (!message) return;
+    const now = Date.now();
+    if (now - lastSquadAlertAt < 2000) return;
+    lastSquadAlertAt = now;
+    io.to('verified').emit('squadAlert', {
+      id: socket.id, username: user.username,
+      type: data.type, message
+    });
+  });
+
   // ----- Position (Ally-Radar) -----
   let lastPos = 0;
   socket.on('allyPos', (data) => {
