@@ -2071,14 +2071,14 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
     }
 
     const SQUAD_SHORTCUTS_KEY = 'squadAlertShortcutsV1';
-    const alertTypes = ['sun', 'leader', 'help'];
+    const alertTypes = ['sun', 'leader', 'leaderAttack', 'help'];
     let shortcutCapture = null;
     let alertBannerTimer = null;
     function readShortcuts() {
         try { const x = JSON.parse(storageGet(SQUAD_SHORTCUTS_KEY) || '{}'); return x && typeof x === 'object' ? x : {}; } catch (_) { return {}; }
     }
     function showSquadAlert(data) {
-        if (!data || !['sun','leader','help','custom'].includes(data.type) || typeof data.username !== 'string' || typeof data.message !== 'string') return;
+        if (!data || !['sun','leader','leaderAttack','help','custom'].includes(data.type) || typeof data.username !== 'string' || typeof data.message !== 'string') return;
         if (data.type === 'help' && typeof data.id === 'string' && window.AllyRadar) window.AllyRadar.help(data.id);
         if (!document.body) return;
         let el = document.getElementById('squad-alert-banner');
@@ -2663,7 +2663,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const title = document.createElement('h3'); title.textContent = 'Squad alert shortcuts'; shortcutSection.appendChild(title);
         const hint = document.createElement('p'); hint.textContent = 'Click a button and press a key. Use keys that do not conflict with game controls. Escape cancels.'; hint.style.fontSize = '12px'; shortcutSection.appendChild(hint);
         const pending = Object.assign({}, readShortcuts()), buttons = {};
-        for (const [type, label] of [['sun','Meet at the sun'],['leader','Meet at the leader'],['help','I need help']]) {
+        for (const [type, label] of [['sun','Meet at the sun'],['leader','Meet at the leader'],['leaderAttack','Attack the leader'],['help','I need help']]) {
             const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0';
             const text = document.createElement('span'); text.textContent = label;
             const button = document.createElement('button'); button.type = 'button'; button.style.cssText = 'min-width:130px;padding:7px;cursor:pointer'; button.textContent = pending[type] || 'Not assigned';
@@ -3036,13 +3036,13 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
     function simplifyRadar(core, now) {
         try {
             if (simpleRadarCore !== core) { simpleRadarCore = core; simpleRadarHud = null; simpleRadarTexture = null; simpleRadarSearchAt = 0; simpleRadarVersion = -1; }
-            if ((!simpleRadarHud || !simpleRadarHud.background || !simpleRadarHud.I1O01) && now - simpleRadarSearchAt >= 1000) {
+            if ((!simpleRadarHud || !simpleRadarHud.background || !simpleRadarHud.background.canvas2 || !simpleRadarHud.background.texture2) && now - simpleRadarSearchAt >= 1000) {
                 simpleRadarSearchAt = now;
                 const seen = new Set(); let found = null;
                 (function walk(o, depth) {
                     if (!o || typeof o !== 'object' || depth > 10 || seen.has(o) || found || seen.size > 15000) return;
                     seen.add(o);
-                    if (o.systemname && o.line && o.background && o.I1O01 && o.background.canvas2 && o.background.texture2) { found = o; return; }
+                    if (o.systemname && o.line && o.background && o.background.canvas2 && o.background.texture2) { found = o; return; }
                     for (const k in o) { let v; try { v = o[k]; } catch (_) { continue; }
                         if (v && typeof v === 'object' && !v.isVector3 && !v.isMatrix4 && !v.isBufferGeometry && !v.isMaterial && !ArrayBuffer.isView(v)) walk(v, depth + 1);
                     }
@@ -3061,7 +3061,6 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
                 const ctx = canvas.getContext('2d'); if (!ctx) return;
                 const edge = Math.ceil(canvas.width * 0.017);
                 ctx.save(); ctx.setTransform(1,0,0,1,0,0);
-                ctx.clearRect(0,0,canvas.width,edge); ctx.clearRect(0,canvas.height-edge,canvas.width,edge);
                 ctx.clearRect(0,0,edge,canvas.height); ctx.clearRect(canvas.width-edge,0,edge,canvas.height);
                 ctx.restore(); texture.needsUpdate = true; simpleRadarTexture = texture; simpleRadarVersion = texture.version;
             }
