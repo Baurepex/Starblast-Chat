@@ -1,0 +1,3195 @@
+(async function () {
+'use strict';
+if (localStorage.getItem('selftag') === null) localStorage.setItem('selftag', 'true');
+try {
+ const response = await fetch('https://starblast.io/');
+ if (!response.ok) throw new Error('HTTP ' + response.status);
+ let src = await response.text();
+        //--// Lowercase Name
+        src = src.replace(/\.toUpperCase\(\)/g, '');
+        src = src.replace(/text-transform:\s*uppercase;/gim, '');
+
+        //--// Noob Pass
+
+        //--// See blank ecps
+        src = src.replace(/"blank"\s*!==\s*this\.custom\.badge/, '""!==this.custom.badge');
+        src = src.replace(/case"star":.*?break;/g, `$&case"blank":t.fillStyle="hsla(200, 0%, 0%, 0)";break;`);
+        src = src.replace(
+            /default:t\.fillStyle="hsl\(50,100%,70%\)",t\.fillText\("S",e\/2,i\/2\)/,
+            'case"blank":t.fillStyle="hsla(200, 0%, 0%, 1)";break;case"star":t.fillStyle="hsl(50,100%,70%)",t.fillText("S",e/2,i/2);break;default:t.fillStyle="hsl(0,50%,30%)",t.fillText("8",e/2,i/2)',
+        );
+        src = src.replace(/default:t.fillStyle="hsl\(200,50%,20%\)"/, 'default:t.fillStyle = "hsl(50,100%,50%)"');
+
+
+ document.open(); document.write(src); document.close();
+} catch (error) { console.error('[Starblast client] Game patch failed:', error); return; }
+        function injectSelfTag() {
+            let shipTagClass, updateMethodKey;
+            for (const n in window)
+                try {
+                    const proto = window[n].prototype;
+                    if (proto != null)
+                        for (const o in proto) {
+                            const fn = proto[o];
+                            if (typeof fn === 'function' && fn.toString().match(/([^,]+)("hsla\(180,100%,75%,\.75\)")/)) {
+                                let capturedVar;
+                                (
+                                    (shipTagClass = n),
+                                    (proto[(updateMethodKey = Object.keys(proto).find(k => typeof proto[k] === 'function' && (capturedVar = (proto[k].toString().match(/===(\w+\.[^,]+)\.hue/) || [])[1])))] = Function(
+                                        'return ' + proto[updateMethodKey].toString().replace(/(\.id)/, '$1, this.selfShip = this.shipid == ' + capturedVar + '.id'),
+                                    )()),
+                                    (proto[o] = Function('return ' + fn.toString().replace(/([^,]+)("hsla\(180,100%,75%,\.75\)")/, "$1 this.selfShip ? 'hsla(180,100%,75%,.75)' : $2"))())
+                                );
+                            }
+                        }
+                } catch (r) {}
+
+            const sceneProto = Object.getPrototypeOf(Object.values(Object.values(window.module.exports.settings).find(e => e && e.mode)).find(e => e && e.background));
+            let SceneConstructor = sceneProto.constructor;
+            const origProto = SceneConstructor.prototype;
+            const ctorStr = SceneConstructor.toString();
+            const hue = ctorStr.match(/(\w+)\.hue/)[1];
+            const addMethodVar = ctorStr.match(/(\w+)\.add\(/)[1];
+            const chatBubbleKey = ctorStr.match(/chat_bubble\.(\w+)/)[1];
+
+            (
+                (SceneConstructor = Function(
+                    'return ' + ctorStr.replace(/}$/, ', this.welcome || (this.ship_tag = new ' + shipTagClass + '(Math.floor(360 * 0)), this.' + addMethodVar + '.add(this.ship_tag.' + chatBubbleKey + '))}'),
+                )()).prototype = origProto,
+                (SceneConstructor.prototype.constructor = SceneConstructor),
+                (sceneProto.constructor = SceneConstructor),
+                (SceneConstructor.prototype.updateShipTag = function () {
+                    if (this.ship_tag != null) {
+                        if (!this.shipKey) {
+                            this.shipKey = Object.keys(this).find(e => this[e] && this[e].ships);
+                            const shipGroup = this[this.shipKey];
+                            this.statusKey = Object.keys(shipGroup).find(k => shipGroup[k] && shipGroup[k].status);
+                        }
+                        const hueProp = this[hue];
+                        const shipStatus = this[this.shipKey][this.statusKey];
+                        this.ship_tag[updateMethodKey](hueProp, hueProp.names.get(shipStatus.status.id), shipStatus.status, shipStatus.instance);
+                        const pos = this.ship_tag[chatBubbleKey].position;
+                        pos.x = shipStatus.status.x;
+                        pos.y = shipStatus.status.y - 2 - shipStatus.type.radius;
+                        pos.z = 1;
+                        this.ship_tag[chatBubbleKey].visible =
+                            localStorage.getItem('selftag') === 'true' && shipStatus.status.alive && !shipStatus.status.guided;
+                    }
+                })
+            );
+
+            const renderMethodName = Object.keys(origProto).find(k => typeof origProto[k] === 'function' && origProto[k].toString().includes('render'));
+            SceneConstructor.prototype[renderMethodName] = Function('return ' + SceneConstructor.prototype[renderMethodName].toString().replace(/(\w+\.render)/, 'this.updateShipTag(), $1'))();
+
+            const translate = (...args) => window.module.exports.translate(...args);
+            for (const winKey in window)
+                try {
+                    const winObj = window[winKey];
+                    if (typeof winObj.prototype.refused === 'function')
+                        for (const methodKey in winObj.prototype) {
+                            const method = winObj.prototype[methodKey];
+                            if (typeof method === 'function' && method.toString().includes('new Scene')) {
+                                winObj.prototype[methodKey] = Function('Scene', 't', 'return ' + method.toString())(SceneConstructor, translate);
+                            }
+                        }
+                } catch (_) {}
+        }
+        setTimeout(injectSelfTag, 1100);
+
+
+
+
+// =====================================================================
+// MODULE 1: Ship Presets + Player Capture
+// =====================================================================
+(function () {
+    "use strict";
+
+    // =========================================================
+    // CONSTANTS
+    // =========================================================
+
+    const TAG = "[SB PRESETS]";
+
+    /** true = verbose console output (packets, drawn texts). */
+    const DEBUG = false;
+
+    const log = (...args) => console.log(TAG, ...args);
+    const debug = (...args) => DEBUG && console.log(TAG, ...args);
+
+    // Script marker (detection of other script users)
+    const MARKER_KEY = "sbp";
+    const MARKER_VALUE = 1;
+    // Special ECP keys come from the server (only if enabled there)
+    const KEY_SERVER_URL = "https://starblast-chat-client.onrender.com";
+    let specialKeys = {};
+
+    async function refreshSpecialKeys() {
+        let code = null;
+
+        try {
+            code = localStorage.getItem("chatAccessCode");
+        } catch (_) {}
+
+        if (!code) {
+            specialKeys = {};
+            return;
+        }
+
+        try {
+            const res = await fetch(
+                `${KEY_SERVER_URL}/special-keys?code=${encodeURIComponent(code)}`
+        );
+
+        if (!res.ok) {
+            specialKeys = {};
+            return;
+        }
+
+        const json = await res.json();
+
+        specialKeys =
+            json && json.enabled && json.keys && typeof json.keys === "object"
+            ? json.keys
+        : {};
+
+        debug("Special keys:", Object.keys(specialKeys));
+    } catch (_) {
+        // Network error (server asleep): keep the old state
+    }
+}
+
+    function findSpecialKey(badge) {
+        if (typeof badge !== "string") return null;
+
+        const b = badge.toLowerCase();
+
+        for (const [match, key] of Object.entries(specialKeys)) {
+            if (b.includes(match)) return key;
+        }
+
+        return null;
+    }
+
+
+    // Game settings that are stored in presets
+    const GAME_KEYS = ["badge", "finish", "laser", "lastNickname", "shipColor"];
+
+    const STORE_KEY = "sbShipPresets";
+    const CFG_KEY = "sbNameCfg2";
+    const PENDING_NICK_KEY = "sbPendingNick";
+    const NICK_SELECTOR =
+          'input[data-translate-placeholder="Your commander name"]';
+
+    /*
+     * Invisible markers that are attached locally to names
+     * (only in the browser, never sent to the server):
+     *  - MARK: player uses the script  -> name gets colored
+     *  - OWN:  that's you (script user with your name) -> own color
+     *  - DUP:  player has your name but isn't you -> do NOT color
+     */
+    const MARK = "\u2063\u200B\u2063";
+    const OWN = "\u2064\u200B\u2064";
+    const DUP = "\u2062\u200B\u2062";
+
+    const stripMarks = text =>
+    text.split(MARK).join("").split(OWN).join("").split(DUP).join("");
+
+    // On the scoreboard the rank precedes the name ("10. ")
+    const RANK_PREFIX_RE = /^\d+\. $/;
+
+    // =========================================================
+    // SETTINGS (saved)
+    // =========================================================
+
+    const cfg = {
+        markerEnabled: true,   // send script marker to others
+        colorEnabled: true,    // color names of other script users
+        color: "#00ff88",      // color of other script users
+        colorSelf: true,       // color own name (independent of the above)
+        colorSelfColor: "#00ff88", // color of own name
+        glowSize: 12,          // glow of other script users (0 = off)
+        glowSelfSize: 12       // glow of own name (0 = off)
+    };
+
+    function loadCfg() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(CFG_KEY));
+            if (!saved || typeof saved !== "object") return;
+
+            if (typeof saved.markerEnabled === "boolean") {
+                cfg.markerEnabled = saved.markerEnabled;
+            }
+            cfg.colorEnabled = saved.colorEnabled !== false;
+            cfg.colorSelf = saved.colorSelf !== false;
+            const clampGlow = v => Math.min(30, Math.max(0, Math.round(v)));
+
+            // Old versions: checkbox "glowEnabled" -> now 0 = off.
+            if (saved.glowEnabled === false) {
+                cfg.glowSize = 0;
+            } else if (typeof saved.glowSize === "number") {
+                cfg.glowSize = clampGlow(saved.glowSize);
+            }
+
+            cfg.glowSelfSize =
+                typeof saved.glowSelfSize === "number"
+                ? clampGlow(saved.glowSelfSize)
+            : cfg.glowSize;
+            if (typeof saved.color === "string") cfg.color = saved.color;
+
+            // Old versions only had one shared color.
+            cfg.colorSelfColor =
+                typeof saved.colorSelfColor === "string"
+                ? saved.colorSelfColor
+            : cfg.color;
+        } catch (_) {}
+    }
+
+    function saveCfg() {
+        try {
+            localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+        } catch (_) {}
+    }
+
+    loadCfg();
+
+    // =========================================================
+    // RUNTIME STATE (RAM only)
+    // =========================================================
+
+    const detectedPlayers = new Map();
+
+    let websocketCount = 0;
+    let playerPacketCount = 0;
+    let sentLogged = 0;
+
+    let myJoinName = null;       // own name from the join packet
+    let markerAttached = false;  // was the marker actually sent along?
+
+    // =========================================================
+    // PRESET DATA
+    // =========================================================
+
+    function hasOwn(obj, key) {
+        return Object.prototype.hasOwnProperty.call(obj, key);
+    }
+
+    function readPresets() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem(STORE_KEY));
+            return parsed && typeof parsed === "object" ? parsed : {};
+        } catch (e) {
+            console.error(TAG, "Reading presets failed:", e);
+            return {};
+        }
+    }
+
+    function writePresets(presets) {
+        try {
+            localStorage.setItem(STORE_KEY, JSON.stringify(presets));
+        } catch (e) {
+            console.error(TAG, "Saving presets failed:", e);
+            alert("Presets could not be saved.");
+        }
+    }
+
+    /** Creates a free preset name ("Name", "Name (2)", ...). */
+    function uniquePresetName(presets, baseName) {
+        let name = baseName;
+        let number = 2;
+
+        while (hasOwn(presets, name)) {
+            name = `${baseName} (${number++})`;
+        }
+
+        return name;
+    }
+
+    /** Only accepts known keys with text/null values. */
+    function sanitizePreset(raw) {
+        if (!raw || typeof raw !== "object") return null;
+
+        const clean = {};
+
+        for (const key of GAME_KEYS) {
+            if (!hasOwn(raw, key)) continue;
+
+            const value = raw[key];
+
+            if (value === null || typeof value === "string") {
+                clean[key] = value;
+            } else if (typeof value === "number") {
+                clean[key] = String(value);
+            }
+        }
+
+        return Object.keys(clean).length ? clean : null;
+    }
+
+    // =========================================================
+    // NICKNAME
+    // =========================================================
+
+    function readLiveNickname() {
+        const root = document.getElementById("sb-presets-root");
+
+        const input =
+              document.querySelector(NICK_SELECTOR) ||
+              Array.from(document.querySelectorAll("input")).find(
+                  el =>
+                  (!el.type || el.type === "text") &&
+                  !(root && root.contains(el)) &&
+                  el.offsetParent !== null
+              );
+
+        if (!input) {
+            log("Nickname field not found.");
+            return null;
+        }
+
+        return input.value;
+    }
+
+    /** Puts the pending nickname into the game field after a reload. */
+    function applyPendingNick() {
+        let nick = null;
+
+        try {
+            nick = sessionStorage.getItem(PENDING_NICK_KEY);
+        } catch (_) {}
+
+        if (nick === null) return;
+
+        const input = document.querySelector(NICK_SELECTOR);
+
+        if (!input) return;
+
+        try {
+            const setter = Object.getOwnPropertyDescriptor(
+                HTMLInputElement.prototype,
+                "value"
+            ).set;
+
+            setter.call(input, nick);
+
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+
+            log("Nickname applied:", nick);
+
+            sessionStorage.removeItem(PENDING_NICK_KEY);
+        } catch (e) {
+            console.error(TAG, "Could not apply nickname:", e);
+        }
+    }
+
+    // =========================================================
+    // LOAD / SAVE PRESETS
+    // =========================================================
+
+    function loadPreset(name, useNick) {
+        const data = readPresets()[name];
+
+        if (!data) return;
+
+        for (const key of GAME_KEYS) {
+            if (!(key in data)) continue;
+            if (key === "lastNickname" && !useNick) continue;
+
+            if (data[key] === null) {
+                localStorage.removeItem(key);
+            } else {
+                localStorage.setItem(key, data[key]);
+            }
+        }
+
+        try {
+            if (useNick && typeof data.lastNickname === "string") {
+                sessionStorage.setItem(PENDING_NICK_KEY, data.lastNickname);
+            } else {
+                sessionStorage.removeItem(PENDING_NICK_KEY);
+            }
+        } catch (_) {}
+
+        log("Preset loaded:", name, data);
+
+        // Starblast reads the data on startup.
+        location.reload();
+    }
+
+    function saveCurrentPreset(name, useNick) {
+        const presets = readPresets();
+
+        if (hasOwn(presets, name) && !confirm(`Overwrite preset "${name}"?`)) {
+            return false;
+        }
+
+        const data = {};
+
+        for (const key of GAME_KEYS) {
+            if (key === "lastNickname") {
+                if (!useNick) continue;
+
+                const live = readLiveNickname();
+
+                data[key] = live !== null ? live : localStorage.getItem(key);
+                continue;
+            }
+
+            data[key] = localStorage.getItem(key);
+        }
+
+        presets[name] = data;
+        writePresets(presets);
+
+        log("Preset saved:", name, data);
+
+        return true;
+    }
+
+    function createPresetFromPlayer(player, useNick) {
+        if (!player) return;
+
+        if (!player.custom || typeof player.custom !== "object") {
+            alert("This player has no ECP/custom data.");
+            return;
+        }
+
+        const playerName = String(player.name || "").trim();
+
+        const presets = readPresets();
+
+        const presetName = uniquePresetName(
+            presets,
+            playerName ? `ECP - ${playerName}` : `ECP - Player ${player.id}`
+        );
+
+        const data = {};
+
+        /*
+         * Only take values that the other player actually transmitted.
+         * The script marker (sbp) is NOT taken over.
+         */
+        for (const key of ["badge", "finish", "laser"]) {
+            if (hasOwn(player.custom, key)) data[key] = player.custom[key];
+        }
+
+        if (hasOwn(player.custom, "hue")) {
+            data.shipColor = String(player.custom.hue);
+        } else if (player.hue !== null && player.hue !== undefined) {
+            data.shipColor = String(player.hue);
+        }
+
+        if (useNick && playerName) {
+            data.lastNickname = playerName;
+        }
+
+        presets[presetName] = data;
+        writePresets(presets);
+
+        log("ECP preset created:", presetName, data);
+
+        renderPresets();
+
+        alert(`Preset "${presetName}" has been created.`);
+    }
+
+    // =========================================================
+    // PRESETS EXPORT / IMPORT
+    // =========================================================
+
+    async function exportPresets() {
+        const json = JSON.stringify(readPresets(), null, 2);
+
+        try {
+            await navigator.clipboard.writeText(json);
+            alert("Presets were copied to the clipboard.");
+        } catch (_) {
+            // Fallback in case the browser refuses to copy.
+            prompt("Presets (select to copy):", json);
+        }
+    }
+
+    function importPresets() {
+        const text = prompt("Paste exported presets (JSON) here:");
+
+        if (!text) return;
+
+        let parsed;
+
+        try {
+            parsed = JSON.parse(text);
+        } catch (_) {
+            alert("That is not valid JSON.");
+            return;
+        }
+
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            alert("Unexpected format.");
+            return;
+        }
+
+        const presets = readPresets();
+        let imported = 0;
+
+        for (const [name, raw] of Object.entries(parsed)) {
+            const clean = sanitizePreset(raw);
+
+            if (!clean) continue;
+
+            presets[uniquePresetName(presets, name)] = clean;
+            imported++;
+        }
+
+        writePresets(presets);
+        renderPresets();
+
+        alert(`${imported} preset(s) imported.`);
+    }
+
+    // =========================================================
+    // PLAYER DATA
+    // =========================================================
+
+    function normalizePlayerPacket(packet) {
+        if (!packet || typeof packet !== "object") return null;
+        if (packet.name !== "player_name") return null;
+
+        const data = packet.data;
+
+        if (!data || typeof data !== "object") return null;
+
+        const custom =
+              data.custom && typeof data.custom === "object" ? data.custom : null;
+
+        return {
+            id: data.id ?? null,
+            // Remove invisible markers (otherwise wrong names in the menu).
+            name: stripMarks(String(data.player_name ?? "")),
+            hue: custom?.hue ?? data.hue ?? null,
+            badge: custom?.badge ?? null,
+            finish: custom?.finish ?? null,
+            laser: custom?.laser ?? null,
+            usesScript: custom?.[MARKER_KEY] === MARKER_VALUE,
+            custom
+        };
+    }
+
+    function processPlayerPacket(packet) {
+        const player = normalizePlayerPacket(packet);
+
+        if (!player) return;
+
+        playerPacketCount++;
+
+        const key =
+              player.id !== null && player.id !== undefined
+        ? `id:${player.id}`
+                : `name:${player.name}`;
+
+        const old = detectedPlayers.get(key);
+
+        const changed =
+              !old ||
+              old.name !== player.name ||
+              old.hue !== player.hue ||
+              old.badge !== player.badge ||
+              old.finish !== player.finish ||
+              old.laser !== player.laser ||
+              old.usesScript !== player.usesScript;
+
+        if (!changed) return;
+
+        detectedPlayers.set(key, {
+            ...player,
+            firstSeen: old?.firstSeen || new Date(),
+            lastSeen: new Date()
+        });
+
+        debug(
+            "Player detected:",
+            player.id,
+            player.name,
+            "| usesScript:",
+            player.usesScript,
+            "| custom:",
+            JSON.stringify(player.custom)
+        );
+
+        scheduleRender();
+    }
+
+    // =========================================================
+    // MODIFY INCOMING PACKETS (markers)
+    // =========================================================
+
+    /*
+     * Only changes what the game receives for display. The server
+     * and the data capture still see the original packets.
+     */
+    function transformIncoming(text) {
+        if (!text.includes('"player_name"')) return text;
+
+        try {
+            const pkt = JSON.parse(text);
+
+            if (pkt?.name !== "player_name") return text;
+
+            const d = pkt.data;
+
+            if (!d || typeof d.player_name !== "string") return text;
+
+            if (
+                d.player_name.includes(MARK) ||
+                d.player_name.includes(OWN) ||
+                d.player_name.includes(DUP)
+            ) {
+                return text;
+            }
+
+            const usesScript =
+                  !!d.custom && d.custom[MARKER_KEY] === MARKER_VALUE;
+
+            const sameName =
+                  myJoinName !== null && d.player_name === myJoinName;
+
+            // Same name as you, but not a script user -> not you.
+            if (!usesScript) {
+                if (sameName && markerAttached && cfg.colorSelf) {
+                    d.player_name = DUP + d.player_name;
+                    return JSON.stringify(pkt);
+                }
+
+                return text;
+            }
+
+            // Script user: own marker for you, otherwise the normal one.
+            let mark = "";
+
+            if (sameName) {
+                if (cfg.colorSelf) mark = OWN;
+            } else if (cfg.colorEnabled) {
+                mark = MARK;
+            }
+
+            if (!mark) return text;
+
+            d.player_name = mark + d.player_name;
+
+            return JSON.stringify(pkt);
+        } catch (_) {
+            return text;
+        }
+    }
+
+    function wrapEvent(e) {
+        if (!e || typeof e.data !== "string") return e;
+        if (!cfg.colorEnabled && !cfg.colorSelf) return e;
+
+        const newData = transformIncoming(e.data);
+
+        if (newData === e.data) return e;
+
+        return new Proxy(e, {
+            get(target, prop) {
+                if (prop === "data") return newData;
+
+                const v = Reflect.get(target, prop, target);
+
+                return typeof v === "function" ? v.bind(target) : v;
+            }
+        });
+    }
+
+    // =========================================================
+    // CANVAS HOOK (color names)
+    // =========================================================
+
+    /**
+     * Is the text my own name? On the scoreboard the rank precedes
+     * it ("10. TEST"), and the game draws it without a marker.
+     */
+    function isOwnName(text) {
+        const own = myJoinName;
+
+        if (!own || !cfg.colorSelf) return false;
+        if (text === own) return true;
+
+        const extra = text.length - own.length;
+
+        return (
+            extra > 0 &&
+            extra <= 8 &&
+            text.endsWith(own) &&
+            RANK_PREFIX_RE.test(text.slice(0, extra))
+        );
+    }
+
+    const loggedTexts = new Set();
+
+    function debugLogText(text) {
+        if (loggedTexts.has(text) || loggedTexts.size >= 300) return;
+
+        loggedTexts.add(text);
+
+        debug(
+            "fillText:",
+            JSON.stringify(text),
+            Array.from(text)
+            .map(c => c.codePointAt(0).toString(16))
+            .join(" ")
+        );
+    }
+
+    function installCanvasHook() {
+        if (typeof CanvasRenderingContext2D === "undefined") return;
+
+        const proto = CanvasRenderingContext2D.prototype;
+
+        if (proto.__sbColorHook) return;
+
+        const origFill = proto.fillText;
+        const origStroke = proto.strokeText;
+        const origMeasure = proto.measureText;
+
+        // Runs for every drawn text -> keep the work to a minimum.
+        proto.fillText = function (text, ...rest) {
+            if (typeof text !== "string") {
+                return origFill.call(this, text, ...rest);
+            }
+
+            if (DEBUG) debugLogText(text);
+
+            let out = text;
+            let color = null;
+            let glow = 0;
+
+            if (text.includes(MARK)) {
+                out = stripMarks(text);
+                if (cfg.colorEnabled) {
+                    color = cfg.color;
+                    glow = cfg.glowSize;
+                }
+            } else if (text.includes(OWN)) {
+                out = stripMarks(text);
+                if (cfg.colorSelf) {
+                    color = cfg.colorSelfColor;
+                    glow = cfg.glowSelfSize;
+                }
+            } else if (text.includes(DUP)) {
+                out = stripMarks(text);
+            } else if (isOwnName(text)) {
+                color = cfg.colorSelfColor;
+                glow = cfg.glowSelfSize;
+            }
+
+            if (color === null) {
+                return origFill.call(this, out, ...rest);
+            }
+
+            const oldFill = this.fillStyle;
+            const oldShadowColor = this.shadowColor;
+            const oldShadowBlur = this.shadowBlur;
+
+            this.fillStyle = color;
+
+            try {
+                if (glow <= 0) {
+                    return origFill.call(this, out, ...rest);
+                }
+
+                // Glow: soft halo first, then a tight core on top.
+                this.shadowColor = color;
+                this.shadowBlur = glow;
+                origFill.call(this, out, ...rest);
+
+                this.shadowBlur = Math.max(2, glow / 3);
+                return origFill.call(this, out, ...rest);
+            } finally {
+                this.fillStyle = oldFill;
+                this.shadowColor = oldShadowColor;
+                this.shadowBlur = oldShadowBlur;
+            }
+        };
+
+        const cleaned = original =>
+        function (text, ...rest) {
+            if (
+                typeof text === "string" &&
+                (text.includes(MARK) || text.includes(OWN) || text.includes(DUP))
+            ) {
+                text = stripMarks(text);
+            }
+
+            return original.call(this, text, ...rest);
+        };
+
+        proto.strokeText = cleaned(origStroke);
+        proto.measureText = cleaned(origMeasure);
+
+        Object.defineProperty(proto, "__sbColorHook", { value: true });
+
+        log("Canvas hook active");
+    }
+
+    // =========================================================
+    // WEBSOCKET HOOK
+    // =========================================================
+
+    /** Attaches the marker to the join packet and remembers the own name. */
+    function processOutgoing(data) {
+        if (typeof data !== "string") return data;
+
+        if (DEBUG && sentLogged < 15) {
+            sentLogged++;
+            debug("SEND:", data);
+        }
+
+        // We only care about the join packet (contains name and ECP data).
+        if (!data.includes('"ecp_custom"') || !data.includes('"player_name"')) {
+            return data;
+        }
+
+        try {
+            const pkt = JSON.parse(data);
+            const d = pkt?.data;
+
+            if (!d || typeof d.player_name !== "string") return data;
+
+            myJoinName = d.player_name;
+            markerAttached = false;
+
+            let modified = false;
+
+            if (d.ecp_custom && typeof d.ecp_custom === "object") {
+                // Special badge -> use the matching ECP key automatically
+                const specialKey = findSpecialKey(d.ecp_custom.badge);
+
+                if (specialKey && d.ecp_key !== specialKey) {
+                    d.ecp_key = specialKey;
+                    modified = true;
+
+                    debug("Special ECP key applied for badge:", d.ecp_custom.badge);
+                }
+
+                if (cfg.markerEnabled) {
+                    d.ecp_custom[MARKER_KEY] = MARKER_VALUE;
+                    markerAttached = true;
+                    modified = true;
+
+                    debug("Marker attached");
+                }
+            }
+
+            if (modified) return JSON.stringify(pkt);
+        } catch (e) {
+            debug("send hook error:", e);
+        }
+
+        return data;
+    }
+
+    function hookSocketInstance(ws, NativeWebSocket) {
+        // Outgoing packets
+        const origSend = ws.send.bind(ws);
+
+        ws.send = function (data) {
+            return origSend(processOutgoing(data));
+        };
+
+        // Incoming packets (data capture, unchanged)
+        ws.addEventListener("message", event => {
+            try {
+                processWebSocketMessage(event.data);
+            } catch (e) {
+                debug("WebSocket message error:", e);
+            }
+        });
+
+        // Re-wire game handlers so the game receives the modified names.
+        const origAdd = ws.addEventListener.bind(ws);
+        const origRemove = ws.removeEventListener.bind(ws);
+        const wrapped = new WeakMap();
+
+        ws.addEventListener = function (type, fn, opts) {
+            if (type === "message" && typeof fn === "function") {
+                const w = e => fn.call(ws, wrapEvent(e));
+
+                wrapped.set(fn, w);
+
+                return origAdd(type, w, opts);
+            }
+
+            return origAdd(type, fn, opts);
+        };
+
+        ws.removeEventListener = function (type, fn, opts) {
+            if (type === "message" && wrapped.has(fn)) {
+                return origRemove(type, wrapped.get(fn), opts);
+            }
+
+            return origRemove(type, fn, opts);
+        };
+
+        try {
+            const desc = Object.getOwnPropertyDescriptor(
+                NativeWebSocket.prototype,
+                "onmessage"
+            );
+
+            let userOnMessage = null;
+
+            Object.defineProperty(ws, "onmessage", {
+                configurable: true,
+
+                get() {
+                    return userOnMessage;
+                },
+
+                set(fn) {
+                    userOnMessage = fn;
+
+                    desc.set.call(
+                        ws,
+                        typeof fn === "function"
+                        ? e => fn.call(ws, wrapEvent(e))
+                        : fn
+                    );
+                }
+            });
+        } catch (e) {
+            debug("onmessage hook error:", e);
+        }
+    }
+
+    function installWebSocketHook() {
+        const NativeWebSocket = window.WebSocket;
+
+        if (!NativeWebSocket || NativeWebSocket.__sbPresetHook) return;
+
+        log("Installing WebSocket hook");
+
+        const WrappedWebSocket = new Proxy(NativeWebSocket, {
+            construct(target, args, newTarget) {
+                const ws = Reflect.construct(target, args, newTarget);
+
+                // Don't touch the chat connection (Socket.io), only hook game sockets.
+                if (String(args[0]).includes("/socket.io/")) return ws;
+
+                websocketCount++;
+
+                debug("WebSocket:", args[0]);
+
+                hookSocketInstance(ws, NativeWebSocket);
+
+                return ws;
+            }
+        });
+
+        // Important for WebSocket.OPEN, CONNECTING, etc.
+        try {
+            Object.setPrototypeOf(WrappedWebSocket, NativeWebSocket);
+
+            WrappedWebSocket.prototype = NativeWebSocket.prototype;
+
+            Object.defineProperty(WrappedWebSocket, "__sbPresetHook", {
+                value: true
+            });
+        } catch (e) {
+            debug("Could not set WebSocket metadata:", e);
+        }
+
+        window.WebSocket = WrappedWebSocket;
+
+        log("WebSocket hook active");
+    }
+
+    function handlePlayerText(text) {
+        // Early filter against normal Starblast traffic.
+        if (!text.includes('"name":"player_name"')) return;
+
+        try {
+            processPlayerPacket(JSON.parse(text));
+        } catch (_) {
+            debug("Could not parse player_name packet:", text);
+        }
+    }
+
+    function processWebSocketMessage(data) {
+        if (typeof data === "string") {
+            handlePlayerText(data);
+            return;
+        }
+
+        // In case Starblast ever uses Blob.
+        if (typeof Blob !== "undefined" && data instanceof Blob) {
+            data.text().then(handlePlayerText).catch(() => {});
+        }
+    }
+
+    // =========================================================
+    // UI HELPERS
+    // =========================================================
+
+    /** Small DOM builder: el("div", "css", { textContent: "x" }, children...) */
+    function el(tag, css, props, ...children) {
+        const node = document.createElement(tag);
+
+        if (css) node.style.cssText = css;
+        if (props) Object.assign(node, props);
+
+        for (const child of children) node.append(child);
+
+        return node;
+    }
+
+    function createButton(text, onclick, extraCss = "") {
+        return el("button", extraCss, {
+            className: "sbp-btn",
+            textContent: text,
+            onclick
+        });
+    }
+
+    function createCheckbox(checked, onChange) {
+        const box = el("input", "", { type: "checkbox", checked });
+
+        box.onchange = () => onChange(box.checked);
+
+        return box;
+    }
+
+    /** Checkbox with label. */
+    function createCheckRow(checked, text, onChange) {
+        return el(
+            "label",
+            "",
+            { className: "sbp-check" },
+            createCheckbox(checked, onChange),
+            text
+        );
+    }
+
+    /** Section with title. */
+    function createSection(title, ...children) {
+        return el(
+            "div",
+            "",
+            { className: "sbp-section" },
+            el("div", "", { className: "sbp-title", textContent: title }),
+            ...children
+        );
+    }
+
+    // =========================================================
+    // UI STYLE (modeled on the Starblast look: dark, blue lines)
+    // =========================================================
+
+    const UI_CSS = `
+        #sb-presets-root {
+            position: fixed;
+            top: 10px;
+            left: 10px;
+            z-index: 2147483647;
+            font: 12px "Play", "Segoe UI", Arial, sans-serif;
+            color: #d6ecff;
+            letter-spacing: .03em;
+            text-align: left;
+        }
+        #sb-presets-root *            { box-sizing: border-box; font-family: inherit; }
+        #sb-presets-root .sbp-btn {
+            background: rgba(30, 70, 110, .55);
+            color: #d6ecff;
+            border: 1px solid rgba(127, 212, 255, .4);
+            border-radius: 2px;
+            padding: 4px 9px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .08em;
+            cursor: pointer;
+            transition: background .12s, box-shadow .12s;
+        }
+        #sb-presets-root .sbp-btn:hover {
+            background: rgba(50, 110, 170, .7);
+            box-shadow: 0 0 8px rgba(127, 212, 255, .45);
+        }
+        #sb-presets-root .sbp-toggle {
+            padding: 2px 8px;
+            font-size: 10px;
+            line-height: 1.4;
+            background: rgba(8, 16, 28, .85);
+        }
+        #sb-presets-root .sbp-btn.sbp-green {
+            background: rgba(20, 90, 70, .6);
+            border-color: rgba(100, 255, 190, .45);
+        }
+        #sb-presets-root .sbp-btn.sbp-green:hover {
+            background: rgba(30, 130, 100, .75);
+            box-shadow: 0 0 8px rgba(100, 255, 190, .45);
+        }
+        #sb-presets-root .sbp-panel {
+            width: 340px;
+            max-width: calc(100vw - 25px);
+            max-height: 82vh;
+            margin-top: 5px;
+            overflow: auto;
+            background: rgba(8, 16, 28, .94);
+            border: 1px solid rgba(127, 212, 255, .4);
+            border-radius: 3px;
+            box-shadow: 0 0 18px rgba(80, 170, 255, .2), 0 8px 24px rgba(0, 0, 0, .5);
+            scrollbar-width: thin;
+            scrollbar-color: #3a6a94 transparent;
+        }
+        #sb-presets-root .sbp-tabs {
+            display: flex;
+            border-bottom: 1px solid rgba(127, 212, 255, .3);
+        }
+        #sb-presets-root .sbp-tab {
+            flex: 1;
+            padding: 8px 4px;
+            background: none;
+            color: #7f9ab5;
+            border: none;
+            border-bottom: 2px solid transparent;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .12em;
+            cursor: pointer;
+        }
+        #sb-presets-root .sbp-tab:hover  { color: #d6ecff; }
+        #sb-presets-root .sbp-tab.active {
+            color: #7fd4ff;
+            border-bottom-color: #7fd4ff;
+            text-shadow: 0 0 8px rgba(127, 212, 255, .7);
+        }
+        #sb-presets-root .sbp-pane    { padding: 10px; }
+        #sb-presets-root .sbp-section { margin-bottom: 14px; }
+        #sb-presets-root .sbp-section:last-child { margin-bottom: 0; }
+        #sb-presets-root .sbp-title {
+            margin-bottom: 7px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid rgba(127, 212, 255, .2);
+            font-size: 11px;
+            color: #7fd4ff;
+            text-transform: uppercase;
+            letter-spacing: .14em;
+            text-shadow: 0 0 6px rgba(127, 212, 255, .5);
+        }
+        #sb-presets-root .sbp-hint  { color: #7f9ab5; font-size: 11px; margin-top: 4px; }
+        #sb-presets-root .sbp-check {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 5px;
+            cursor: pointer;
+        }
+        #sb-presets-root .sbp-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 5px;
+        }
+        #sb-presets-root input[type=checkbox],
+        #sb-presets-root input[type=range] { accent-color: #7fd4ff; }
+        #sb-presets-root .sbp-input {
+            width: 100%;
+            padding: 5px 7px;
+            background: rgba(0, 0, 0, .4);
+            color: #d6ecff;
+            border: 1px solid rgba(127, 212, 255, .35);
+            border-radius: 2px;
+            font-size: 12px;
+            outline: none;
+        }
+        #sb-presets-root .sbp-input:focus {
+            border-color: #7fd4ff;
+            box-shadow: 0 0 6px rgba(127, 212, 255, .4);
+        }
+        #sb-presets-root .sbp-list {
+            overflow: auto;
+            scrollbar-width: thin;
+            scrollbar-color: #3a6a94 transparent;
+        }
+        #sb-presets-root .sbp-empty { padding: 7px 2px; color: #7f9ab5; }
+        #sb-presets-root .sbp-card {
+            margin-bottom: 6px;
+            padding: 7px 8px;
+            background: rgba(20, 40, 64, .55);
+            border: 1px solid rgba(127, 212, 255, .25);
+            border-left: 2px solid #7fd4ff;
+            border-radius: 2px;
+        }
+        #sb-presets-root .sbp-muted  { color: #7f9ab5; }
+        #sb-presets-root .sbp-stats {
+            margin-top: 8px;
+            padding-top: 6px;
+            border-top: 1px solid rgba(127, 212, 255, .2);
+            color: #7f9ab5;
+            font-size: 10px;
+        }
+    `;
+
+    // =========================================================
+    // UI
+    // =========================================================
+
+    const TABS = [
+        ["presets", "Presets"],
+        ["names", "Names"],
+        ["players", "Players"]
+    ];
+
+    let root = null;
+    let panel = null;
+    let presetList = null;
+    let playerList = null;
+    let nameInput = null;
+    let nickBox = null;
+    let stats = null;
+
+    let panes = {};
+    let tabButtons = {};
+    let activeTab = "presets";
+
+    const isPanelOpen = () => !!panel && panel.style.display !== "none";
+
+    function selectTab(id) {
+        activeTab = id;
+
+        for (const key of Object.keys(panes)) {
+            panes[key].style.display = key === id ? "block" : "none";
+            tabButtons[key].classList.toggle("active", key === id);
+        }
+
+        if (id === "players") renderPlayers();
+    }
+
+    // ---------------------------------------------------------
+    // Tab "Presets" (standalone preset system)
+    // ---------------------------------------------------------
+
+    function buildPresetsPane() {
+        presetList = el("div", "max-height:230px;", { className: "sbp-list" });
+
+        nameInput = el("input", "", {
+            className: "sbp-input",
+            placeholder: "Preset name"
+        });
+
+        const saveFromInput = () => {
+            const name = nameInput.value.trim();
+
+            if (!name) {
+                alert("Please enter a name.");
+                return;
+            }
+
+            if (saveCurrentPreset(name, nickBox.checked)) {
+                nameInput.value = "";
+                renderPresets();
+            }
+        };
+
+        // Input in the menu should not reach the game as key presses.
+        nameInput.addEventListener("keydown", e => {
+            e.stopPropagation();
+
+            if (e.key === "Enter") saveFromInput();
+        });
+
+        nickBox = createCheckbox(true, () => {});
+
+        const nickLabel = el(
+            "label",
+            "",
+            { className: "sbp-check" },
+            nickBox,
+            "Save/load nickname too"
+        );
+
+        return [
+            createSection("Saved presets", presetList),
+            createSection(
+                "New preset",
+                nameInput,
+                nickLabel,
+                createButton(
+                    "Save current settings",
+                    saveFromInput,
+                    "width:100%;margin-top:8px;"
+                )
+            ),
+            createSection(
+                "Transfer",
+                el(
+                    "div",
+                    "display:flex;gap:5px;",
+                    null,
+                    createButton("Export", exportPresets, "flex:1;"),
+                    createButton("Import", importPresets, "flex:1;")
+                )
+            )
+        ];
+    }
+
+    // ---------------------------------------------------------
+    // Tab "Names" (marker, color, glow)
+    // ---------------------------------------------------------
+
+    /** Row: checkbox + label + color picker. */
+    function createColorRow(text, enabled, color, onToggle, onColor) {
+        const input = el(
+            "input",
+            "width:34px;height:22px;padding:0;border:none;background:none;cursor:pointer;",
+            { type: "color", value: color }
+        );
+
+        input.oninput = () => onColor(input.value);
+
+        return el(
+            "div",
+            "",
+            { className: "sbp-row" },
+            createCheckbox(enabled, onToggle),
+            el("span", "flex:1;", { textContent: text }),
+            input
+        );
+    }
+
+    /** Glow slider: far left (0) = no glow. */
+    function createGlowRow(key) {
+        const value = el("span", "width:26px;text-align:right;", {
+            className: "sbp-muted"
+        });
+
+        const slider = el("input", "flex:1;min-width:0;", {
+            type: "range",
+            min: 0,
+            max: 30,
+            step: 1,
+            value: cfg[key],
+            title: "Far left = no glow"
+        });
+
+        const update = () => {
+            value.textContent = cfg[key] === 0 ? "off" : String(cfg[key]);
+        };
+
+        slider.oninput = () => {
+            cfg[key] = Number(slider.value);
+            update();
+            saveCfg();
+            renderPlayers();
+        };
+
+        update();
+
+        return el(
+            "div",
+            "",
+            { className: "sbp-row" },
+            el("span", "min-width:34px;", { textContent: "Glow" }),
+            slider,
+            value
+        );
+    }
+
+    function buildNamesPane() {
+        return [
+            createSection(
+                "Detect script users",
+                createCheckRow(cfg.markerEnabled, "Send script marker", v => {
+                    cfg.markerEnabled = v;
+                    saveCfg();
+                }),
+                el("div", "", {
+                    className: "sbp-hint",
+                    textContent:
+                    "Other users of this script recognize you by it."
+                })
+            ),
+            createSection(
+                "Other script users",
+                createColorRow(
+                    "Color names",
+                    cfg.colorEnabled,
+                    cfg.color,
+                    v => {
+                        cfg.colorEnabled = v;
+                        saveCfg();
+                        renderPlayers();
+                    },
+                    v => {
+                        cfg.color = v;
+                        saveCfg();
+                        renderPlayers();
+                    }
+                ),
+                createGlowRow("glowSize")
+            ),
+            createSection(
+                "Own name",
+                createColorRow(
+                    "Color own name",
+                    cfg.colorSelf,
+                    cfg.colorSelfColor,
+                    v => {
+                        cfg.colorSelf = v;
+                        saveCfg();
+                        renderPlayers();
+                    },
+                    v => {
+                        cfg.colorSelfColor = v;
+                        saveCfg();
+                        renderPlayers();
+                    }
+                ),
+                createGlowRow("glowSelfSize")
+            )
+        ];
+    }
+
+    // ---------------------------------------------------------
+    // Tab "Players"
+    // ---------------------------------------------------------
+
+    function buildPlayersPane() {
+        playerList = el("div", "max-height:360px;", { className: "sbp-list" });
+
+        stats = el("div", "", { className: "sbp-stats" });
+
+        const title = el(
+            "div",
+            "display:flex;align-items:center;justify-content:space-between;",
+            { className: "sbp-title" },
+            el("span", "", { textContent: "Players found" }),
+            createButton(
+                "Clear",
+                () => {
+                    detectedPlayers.clear();
+                    renderPlayers();
+                },
+                "padding:1px 7px;font-size:10px;"
+            )
+        );
+
+        return [
+            el(
+                "div",
+                "",
+                { className: "sbp-section" },
+                title,
+                playerList,
+                stats
+            )
+        ];
+    }
+
+    // ---------------------------------------------------------
+    // Assembly
+    // ---------------------------------------------------------
+
+    function buildUI() {
+        if (!document.documentElement) return;
+
+        // If the UI still exists -> do nothing.
+        if (root && document.documentElement.contains(root)) return;
+
+        const toggle = el("button", "", {
+            className: "sbp-btn sbp-toggle",
+            textContent: "Menu"
+        });
+
+        panel = el("div", "display:none;", { className: "sbp-panel" });
+
+        toggle.onclick = () => {
+            panel.style.display = isPanelOpen() ? "none" : "block";
+
+            if (isPanelOpen()) renderAll();
+        };
+
+        const builders = {
+            presets: buildPresetsPane,
+            names: buildNamesPane,
+            players: buildPlayersPane
+        };
+
+        const tabs = el("div", "", { className: "sbp-tabs" });
+
+        panes = {};
+        tabButtons = {};
+
+        for (const [id, label] of TABS) {
+            tabButtons[id] = el("button", "", {
+                className: "sbp-tab",
+                textContent: label,
+                onclick: () => selectTab(id)
+            });
+
+            panes[id] = el(
+                "div",
+                "display:none;",
+                { className: "sbp-pane" },
+                ...builders[id]()
+            );
+
+            tabs.append(tabButtons[id]);
+        }
+
+        panel.append(tabs, ...Object.values(panes));
+
+        root = el(
+            "div",
+            "",
+            { id: "sb-presets-root" },
+            el("style", "", { textContent: UI_CSS }),
+            toggle,
+            panel
+        );
+
+        document.documentElement.appendChild(root);
+
+        selectTab(activeTab);
+        renderAll();
+
+        log("UI created");
+    }
+
+    // =========================================================
+    // RENDERING
+    // =========================================================
+
+    let renderQueued = false;
+
+    /** Bundles many packet updates into a single redraw. */
+    function scheduleRender() {
+        if (renderQueued || !isPanelOpen() || activeTab !== "players") return;
+
+        renderQueued = true;
+
+        setTimeout(() => {
+            renderQueued = false;
+            renderPlayers();
+        }, 150);
+    }
+
+    function renderAll() {
+        renderPresets();
+        renderPlayers();
+    }
+
+    function renderPresets() {
+        if (!presetList) return;
+
+        const oldScroll = presetList.scrollTop;
+
+        presetList.textContent = "";
+
+        const names = Object.keys(readPresets());
+
+        if (!names.length) {
+            presetList.append(
+                el("div", "", {
+                    className: "sbp-empty",
+                    textContent: "No presets saved yet."
+                })
+            );
+
+            return;
+        }
+
+        for (const name of names) {
+            const load = createButton(
+                name,
+                () => loadPreset(name, nickBox.checked),
+                `
+                    flex:1;
+                    min-width:0;
+                    text-align:left;
+                    overflow:hidden;
+                    text-overflow:ellipsis;
+                    white-space:nowrap;
+                `
+            );
+
+            const del = createButton(
+                "✕",
+                () => {
+                    if (!confirm(`Delete preset "${name}"?`)) return;
+
+                    const presets = readPresets();
+
+                    delete presets[name];
+                    writePresets(presets);
+
+                    renderPresets();
+                },
+                "padding:4px 8px;"
+            );
+
+            del.title = "Delete";
+
+            presetList.append(
+                el("div", "display:flex;gap:4px;margin-bottom:4px;", null, load, del)
+            );
+        }
+
+        presetList.scrollTop = oldScroll;
+    }
+
+    function addDataLine(parent, label, value) {
+        const empty = value === null || value === undefined || value === "";
+
+        parent.append(
+            el(
+                "div",
+                "",
+                null,
+                el("span", "", { className: "sbp-muted", textContent: `${label}: ` }),
+                el("span", "word-break:break-all;", {
+                    textContent: empty ? "—" : String(value),
+                    title: empty ? "" : String(value)
+                })
+            )
+        );
+    }
+
+    function renderPlayerCard(player) {
+        const displayName = player.name || `Player ${player.id}`;
+
+        const name = el(
+            "div",
+            `
+                font-weight:bold;
+                overflow:hidden;
+                text-overflow:ellipsis;
+                white-space:nowrap;
+            `,
+            { textContent: displayName, title: displayName }
+        );
+
+        // Mark script users (color + glow, otherwise emoji).
+        if (player.usesScript) {
+            const isSelf =
+                  markerAttached &&
+                  myJoinName !== null &&
+                  player.name === myJoinName;
+
+            const color = isSelf
+            ? cfg.colorSelf ? cfg.colorSelfColor : null
+            : cfg.colorEnabled ? cfg.color : null;
+
+            if (color) {
+                name.style.color = color;
+
+                const g = isSelf ? cfg.glowSelfSize : cfg.glowSize;
+
+                if (g > 0) {
+                    name.style.textShadow =
+                        `0 0 ${g / 2}px ${color}, 0 0 ${g}px ${color}`;
+                }
+            } else {
+                name.textContent = "🟢 " + displayName;
+            }
+
+            name.title += isSelf ? " (you)" : " (uses the script)";
+        }
+
+        const top = el(
+            "div",
+            `
+                display:flex;
+                align-items:center;
+                justify-content:space-between;
+                gap:5px;
+                margin-bottom:5px;
+            `,
+            null,
+            name,
+            el("div", "flex-shrink:0;font-size:10px;", {
+                className: "sbp-muted",
+                textContent: `ID ${player.id ?? "?"}`
+            })
+        );
+
+        const card = el("div", "", { className: "sbp-card" }, top);
+
+        const data = el("div", "font-size:11px;line-height:1.5;word-break:break-word;");
+
+        if (!player.custom || typeof player.custom !== "object") {
+            data.textContent = "No ECP / custom = null";
+            data.className = "sbp-muted";
+
+            card.append(data);
+
+            return card;
+        }
+
+        addDataLine(data, "Badge", player.badge);
+        addDataLine(data, "Finish", player.finish);
+        addDataLine(data, "Laser", player.laser);
+        addDataLine(data, "Hue", player.hue);
+
+        const useButton = createButton(
+            "Use as preset",
+            () => createPresetFromPlayer(player, nickBox.checked),
+            "width:100%;margin-top:6px;"
+        );
+
+        useButton.classList.add("sbp-green");
+
+        card.append(data, useButton);
+
+        return card;
+    }
+
+    function renderPlayers() {
+        if (!playerList) return;
+
+        const oldScroll = playerList.scrollTop;
+
+        playerList.textContent = "";
+
+        const players = Array.from(detectedPlayers.values()).sort((a, b) =>
+                                                                  typeof a.id === "number" && typeof b.id === "number"
+                                                                  ? a.id - b.id
+                                                                  : String(a.name).localeCompare(String(b.name))
+                                                                 );
+
+        if (!players.length) {
+            playerList.append(
+                el("div", "", {
+                    className: "sbp-empty",
+                    textContent: "No players detected yet. Join a match."
+                })
+            );
+        } else {
+            for (const player of players) {
+                playerList.append(renderPlayerCard(player));
+            }
+        }
+
+        playerList.scrollTop = oldScroll;
+
+        updateStats();
+    }
+
+    function updateStats() {
+        if (!stats) return;
+
+        let ecpCount = 0;
+        let scriptCount = 0;
+
+        for (const player of detectedPlayers.values()) {
+            if (player.custom && typeof player.custom === "object") ecpCount++;
+            if (player.usesScript) scriptCount++;
+        }
+
+        stats.textContent =
+            `Found: ${detectedPlayers.size} | ` +
+            `ECP: ${ecpCount} | ` +
+            `Script users: ${scriptCount} | ` +
+            `WebSockets: ${websocketCount} | ` +
+            `Player packets: ${playerPacketCount}`;
+    }
+
+    // =========================================================
+    // START
+    // =========================================================
+
+    let started = false;
+
+    function ensureInstalled() {
+        for (const task of [
+            installWebSocketHook,
+            installCanvasHook,
+            buildUI,
+            applyPendingNick
+        ]) {
+            try {
+                task();
+            } catch (e) {
+                debug(`${task.name} error:`, e);
+            }
+        }
+    }
+
+    function start() {
+        if (started) return;
+
+        started = true;
+
+        console.log(`%c${TAG} started`, "color:#00ff88;font-weight:bold");
+
+        ensureInstalled();
+        refreshSpecialKeys();
+setInterval(refreshSpecialKeys, 5 * 60 * 1000);
+
+        /*
+         * The Starblast Code Injector may replace the DOM structure
+         * entirely afterwards -> regularly check that hooks and UI
+         * are still present.
+         */
+        setInterval(ensureInstalled, 500);
+    }
+
+    // Code injector support
+    window.sbCodeRunners = window.sbCodeRunners || [];
+    window.sbCodeRunners.push(start);
+
+    // Fallback
+    start();
+
+    log("Script loaded.");
+})();
+
+// =====================================================================
+// MODULE 2: Survival/Team Chat
+// =====================================================================
+(function () {
+    'use strict';
+
+    // ===================== CONFIGURATION =====================
+    // Enter the URL of your Render server here (with trailing /):
+    const SERVER_URL = 'https://starblast-chat-client.onrender.com';
+    const SOCKET_IO_CDN = 'https://cdn.socket.io/4.6.1/socket.io.min.js';
+
+    const MAX_MESSAGES = 50;
+    const MAX_MSG_LEN = 200;
+    const SEND_COOLDOWN = 600;       // ms between two messages
+    const VERIFY_COOLDOWN = 5000;    // ms between two /verify attempts
+    const CODE_REGEX = /^[A-Z0-9]{9}$/;
+    const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+    const FONT_SIZES = ['11px', '12px', '13px', '14px', '15px', '16px', '17px', '18px', '19px', '20px'];
+    const FONT_FAMILIES = [
+        { value: 'Arial, sans-serif', label: 'Arial' },
+        { value: "'Courier New', monospace", label: 'Courier New' },
+        { value: 'Georgia, serif', label: 'Georgia' },
+        { value: "'Times New Roman', serif", label: 'Times New Roman' },
+        { value: 'Verdana, sans-serif', label: 'Verdana' },
+        { value: "'Comic Sans MS', cursive", label: 'Comic Sans MS' },
+        { value: 'Impact, fantasy', label: 'Impact' }
+    ];
+
+    // ===================== STATE (local, not reachable via window) =====================
+    const state = {
+        socket: null,
+        connected: false,
+        verified: false,
+        pendingCode: null,
+        announceVerified: false,
+        lastVerifyAttempt: 0,
+        lastSend: 0,
+        errorShown: false,
+        scriptLoading: false,
+        onlineCount: 0,
+        inputOpen: false,
+        settings: null,
+        fallbackName: null,
+        keysBound: false
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
+
+    // ===================== STORAGE =====================
+    function storageGet(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+    function storageSet(key, value) {
+        try { localStorage.setItem(key, value); } catch (e) { console.log('Could not save', key); }
+    }
+    function storageRemove(key) {
+        try { localStorage.removeItem(key); } catch (e) { console.log('Could not remove', key); }
+    }
+
+    if (storageGet('survivalchat') === null) storageSet('survivalchat', 'true');
+    const isChatEnabled = () => storageGet('survivalchat') === 'true';
+
+    function getUsername() {
+        const stored = storageGet('lastNickname');
+        if (stored && stored.trim()) return stored.trim().slice(0, 24);
+        if (!state.fallbackName) state.fallbackName = 'Player_' + Math.floor(Math.random() * 10000);
+        return state.fallbackName;
+    }
+
+    function getStoredCode() {
+        const code = storageGet('chatAccessCode');
+        return code && CODE_REGEX.test(code) ? code : null;
+    }
+    const saveCode = (code) => storageSet('chatAccessCode', code.toUpperCase());
+    const clearCode = () => storageRemove('chatAccessCode');
+
+    // ===================== SETTINGS =====================
+    function defaultSettings() {
+        return {
+            fontSize: '13px',
+            opacity: '0.75',
+            chatColor: '#00ff88',
+            showBorder: true,
+            fontFamily: 'Arial, sans-serif',
+            nameColor: '#ffffff',
+            nameBold: true
+        };
+    }
+
+    // Validates every value so nothing unexpected from storage ends up in HTML/CSS
+    function sanitizeSettings(raw) {
+        const d = defaultSettings();
+        const s = raw && typeof raw === 'object' ? raw : {};
+        const opacity = parseFloat(s.opacity);
+        return {
+            fontSize: FONT_SIZES.includes(s.fontSize) ? s.fontSize : d.fontSize,
+            opacity: opacity >= 0.2 && opacity <= 1 ? String(opacity) : d.opacity,
+            chatColor: HEX_COLOR.test(s.chatColor) ? s.chatColor : d.chatColor,
+            nameColor: HEX_COLOR.test(s.nameColor) ? s.nameColor : d.nameColor,
+            showBorder: typeof s.showBorder === 'boolean' ? s.showBorder : d.showBorder,
+            fontFamily: FONT_FAMILIES.some((f) => f.value === s.fontFamily) ? s.fontFamily : d.fontFamily,
+            nameBold: typeof s.nameBold === 'boolean' ? s.nameBold : d.nameBold
+        };
+    }
+
+    function loadSettings() {
+        try {
+            const saved = storageGet('chatSettings');
+            if (saved) return sanitizeSettings(JSON.parse(saved));
+        } catch (e) {
+            console.log('Could not load settings');
+        }
+        return defaultSettings();
+    }
+
+    function saveSettings(settings) {
+        storageSet('chatSettings', JSON.stringify(settings));
+    }
+
+    function applySettings(s) {
+        const box = $('survival-chatbox');
+        const area = $('chat-messages');
+        const header = $('chat-header');
+        const input = $('chat-input');
+        const separator = $('chat-separator');
+
+        if (box) {
+            box.style.opacity = state.inputOpen ? '1' : s.opacity;
+            box.style.borderColor = s.showBorder ? s.chatColor : 'transparent';
+            box.style.fontFamily = s.fontFamily;
+        }
+        if (area) {
+            area.style.fontSize = s.fontSize;
+            area.style.fontFamily = s.fontFamily;
+            area.querySelectorAll('.chat-name').forEach((el) => {
+                el.style.fontWeight = s.nameBold ? 'bold' : 'normal';
+            });
+        }
+        if (header) header.style.color = s.chatColor;
+        if (separator) separator.style.backgroundColor = s.showBorder ? s.chatColor : 'transparent';
+        if (input) {
+            input.style.borderColor = s.chatColor;
+            input.style.fontFamily = s.fontFamily;
+        }
+        const sb = $('chat-scrollbar-style');
+        if (sb) {
+            sb.textContent =
+                '#chat-messages::-webkit-scrollbar-thumb{background-color:' + s.chatColor + ';border-radius:3px;}' +
+                '#chat-messages::-webkit-scrollbar-thumb:hover{background-color:' + s.chatColor + 'cc;}';
+        }
+    }
+
+    // ===================== DISPLAY MESSAGES =====================
+    function appendMessage(area, el) {
+        area.appendChild(el);
+        while (area.children.length > MAX_MESSAGES) area.removeChild(area.firstChild);
+        requestAnimationFrame(() => area.scrollTo({ top: area.scrollHeight, behavior: 'smooth' }));
+    }
+
+    function addSystemMessage(text) {
+        const area = $('chat-messages');
+        if (!area) return;
+        const el = document.createElement('div');
+        el.className = 'chat-system chat-message-fadein';
+        el.textContent = String(text);
+        appendMessage(area, el);
+    }
+
+    // textContent instead of innerHTML: messages cannot inject HTML/script
+    function addChatMessage(sender, message, nameColor) {
+        const area = $('chat-messages');
+        if (!area) return;
+
+        const el = document.createElement('div');
+        el.className = 'chat-message-fadein';
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'chat-name';
+        nameEl.style.color = HEX_COLOR.test(nameColor) ? nameColor : '#ffffff';
+        nameEl.style.fontWeight = state.settings && state.settings.nameBold ? 'bold' : 'normal';
+        nameEl.textContent = String(sender).slice(0, 24) + ':';
+
+        const textEl = document.createElement('span');
+        textEl.style.color = '#ffffff';
+        textEl.textContent = ' ' + String(message).slice(0, MAX_MSG_LEN);
+
+        el.appendChild(nameEl);
+        el.appendChild(textEl);
+        appendMessage(area, el);
+    }
+
+    function updateOnlineCount(count) {
+        state.onlineCount = Number.isFinite(count) ? count : 0;
+        const headerText = $('chat-header-text');
+        if (headerText) headerText.textContent = 'Chat - ' + state.onlineCount;
+    }
+
+    function updateConnectionStatus(connected) {
+        const indicator = $('connection-status');
+        if (!indicator) return;
+        indicator.style.backgroundColor = connected ? '#00ff88' : '#ff0000';
+        indicator.title = connected ? 'Connected' : 'Not connected';
+        indicator.classList.remove('connection-pulse', 'connection-disconnected');
+        indicator.classList.add(connected ? 'connection-pulse' : 'connection-disconnected');
+    }
+
+    // ===================== SERVER CONNECTION =====================
+    function autoVerify() {
+        const code = getStoredCode();
+        if (code && state.socket && state.connected) {
+            state.socket.emit('verifyCode', { code: code, username: getUsername() });
+        }
+    }
+
+    function createSocket() {
+        const socket = window.io(SERVER_URL, {
+            transports: ['websocket', 'polling'],
+            reconnection: true,
+            reconnectionAttempts: Infinity,   // Render server needs up to ~1 min after sleeping
+            reconnectionDelay: 1000,
+            reconnectionDelayMax: 10000,
+            timeout: 20000
+        });
+        state.socket = socket;
+
+        socket.on('allyPos', (d) => window.AllyRadar && AllyRadar.report(d.id, d));
+        socket.on('allyGone', (d) => window.AllyRadar && AllyRadar.drop(d.id));
+        window.__sendAllyPos = (p) => { if (state.verified && socket.connected) socket.emit('allyPos', p); };
+
+        socket.on('connect', () => {
+            state.connected = true;
+            state.errorShown = false;
+            updateConnectionStatus(true);
+            autoVerify(); // also applies after every reconnect
+        });
+
+        socket.on('verifyRequired', (data) => {
+            state.verified = false;
+            if (!getStoredCode() && data && data.message) addSystemMessage(data.message);
+        });
+
+        socket.on('verifySuccess', () => {
+            state.verified = true;
+            if (state.pendingCode) {
+                saveCode(state.pendingCode);
+                state.pendingCode = null;
+                state.announceVerified = true;
+            }
+        });
+
+        socket.on('verifyFailed', (data) => {
+            state.verified = false;
+            state.pendingCode = null;
+            addSystemMessage('❌ ' + ((data && data.message) || 'Verification failed'));
+            if (data && data.invalid) {
+                clearCode(); // don't resend an invalid code on every reconnect
+                addSystemMessage('Please verify with /verify CODE');
+                addSystemMessage('Example: /verify A3K9X7M2B');
+            }
+        });
+
+        socket.on('welcome', (data) => {
+            const area = $('chat-messages');
+            if (area) area.textContent = ''; // rebuild history, no duplicates after reconnect
+            updateOnlineCount(data && Array.isArray(data.onlineUsers) ? data.onlineUsers.length : 0);
+            if (data && Array.isArray(data.history)) {
+                data.history.forEach((m) => addChatMessage(m.username, m.message, m.nameColor));
+            }
+            if (state.announceVerified) {
+                state.announceVerified = false;
+                addSystemMessage('✅ Verified!');
+            }
+        });
+
+        socket.on('newMessage', (data) => {
+            if (state.verified && data) addChatMessage(data.username, data.message, data.nameColor);
+        });
+
+        socket.on('userJoined', (data) => {
+            if (state.verified && data) addSystemMessage(data.message);
+        });
+
+        socket.on('userLeft', (data) => {
+            if (state.verified && data) addSystemMessage(data.message);
+        });
+
+        socket.on('chatError', (data) => {
+            if (data && data.message) addSystemMessage('⚠️ ' + data.message);
+        });
+
+        socket.on('onlineCountUpdate', (data) => {
+            if (data) updateOnlineCount(data.count);
+        });
+
+        socket.on('disconnect', (reason) => {
+            state.connected = false;
+            state.verified = false;
+            updateConnectionStatus(false);
+            if (reason !== 'io client disconnect') {
+                addSystemMessage('Connection lost. Reconnecting...');
+            }
+        });
+
+        socket.on('connect_error', () => {
+            state.connected = false;
+            updateConnectionStatus(false);
+            if (!state.errorShown) {
+                state.errorShown = true;
+                addSystemMessage('Cannot reach server (it may be waking up - this can take up to a minute)...');
+            }
+        });
+    }
+
+    function connectToServer() {
+        if (typeof window.io !== 'function') {
+            if (state.scriptLoading) return;
+            state.scriptLoading = true;
+            const script = document.createElement('script');
+            script.src = SOCKET_IO_CDN;
+            script.onload = () => {
+                state.scriptLoading = false;
+                if ($('survival-chatbox')) connectToServer();
+            };
+            script.onerror = () => {
+                state.scriptLoading = false;
+                addSystemMessage('Could not load the chat library.');
+            };
+            document.head.appendChild(script);
+            return;
+        }
+
+        if (!state.socket) {
+            createSocket();
+            return;
+        }
+
+        // Socket already exists (new game): reconnect or re-verify so that
+        // the server sends history and online count for the new chatbox
+        if (state.socket.connected) {
+            state.connected = true;
+            updateConnectionStatus(true);
+            autoVerify();
+        } else {
+            state.socket.connect();
+        }
+    }
+
+    function disconnectFromServer() {
+        if (state.socket) state.socket.disconnect();
+        state.connected = false;
+        state.verified = false;
+        state.pendingCode = null;
+    }
+
+    function sendChatMessage(message) {
+        if (!state.socket || !state.connected) {
+            addSystemMessage('Not connected to server!');
+            return;
+        }
+        if (!state.verified) {
+            addSystemMessage('You must be verified to send messages! Use /verify CODE');
+            return;
+        }
+        const now = Date.now();
+        if (now - state.lastSend < SEND_COOLDOWN) return;
+        state.lastSend = now;
+
+        state.socket.emit('chatMessage', {
+            message: message.slice(0, MAX_MSG_LEN),
+            nameColor: state.settings.nameColor
+        });
+    }
+
+    function handleVerifyCommand(rawCode) {
+        const code = String(rawCode || '').trim().toUpperCase();
+
+        if (!CODE_REGEX.test(code)) {
+            addSystemMessage('❌ Code must be 9 characters (numbers + letters)');
+            return;
+        }
+        if (!state.socket || !state.connected) {
+            addSystemMessage('Not connected to server!');
+            return;
+        }
+        const now = Date.now();
+        const wait = VERIFY_COOLDOWN - (now - state.lastVerifyAttempt);
+        if (wait > 0) {
+            addSystemMessage('⏱️ Please wait ' + Math.ceil(wait / 1000) + ' seconds...');
+            return;
+        }
+        state.lastVerifyAttempt = now;
+        state.pendingCode = code; // only saved after success
+
+        addSystemMessage('🔐 Verifying code...');
+        state.socket.emit('verifyCode', { code: code, username: getUsername() });
+    }
+
+    // ===================== CHATBOX UI =====================
+    function ensureStyles() {
+        if ($('chat-base-style')) return;
+
+        const style = document.createElement('style');
+        style.id = 'chat-base-style';
+        style.textContent = [
+            '#chat-input::placeholder{color:#fff;font-size:12px;}',
+            '#chat-messages::-webkit-scrollbar{width:6px;}',
+            '#chat-messages::-webkit-scrollbar-track{background:transparent;}',
+            '#chat-messages div{margin-bottom:1px;overflow-wrap:anywhere;}',
+            '.chat-system{color:#ffaa00;font-style:italic;}',
+            '.connection-pulse{animation:chatPulse 2s ease-in-out infinite;}',
+            '@keyframes chatPulse{0%,100%{box-shadow:0 0 0 0 rgba(0,255,136,0.7);}50%{box-shadow:0 0 0 4px rgba(0,255,136,0);}}',
+            '.connection-disconnected{animation:chatDisconnectPulse 1s ease-in-out infinite;}',
+            '@keyframes chatDisconnectPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,0,0,0.7);}50%{box-shadow:0 0 0 4px rgba(255,0,0,0);}}',
+            '.chat-message-fadein{animation:chatFadeIn 0.5s ease-in-out;}',
+            '@keyframes chatFadeIn{0%{opacity:0;transform:translateY(10px);}100%{opacity:1;transform:translateY(0);}}'
+        ].join('\n');
+        document.head.appendChild(style);
+
+        const scrollbarStyle = document.createElement('style');
+        scrollbarStyle.id = 'chat-scrollbar-style';
+        document.head.appendChild(scrollbarStyle);
+    }
+
+    function createChatbox() {
+        ensureStyles();
+
+        const box = document.createElement('div');
+        box.id = 'survival-chatbox';
+box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:188px;box-sizing:border-box;background:transparent;border:2px solid #00ff88;border-radius:8px;font-family:Arial,sans-serif;z-index:9998;display:flex;flex-direction:column;transition:opacity 0.2s ease;opacity:0.75;pointer-events:none';
+        const header = document.createElement('div');
+        header.id = 'chat-header';
+        header.style.cssText = 'color:#00ff88;font-size:14px;font-weight:bold;padding:4px 8px;text-shadow:2px 2px 4px black;display:flex;justify-content:space-between;align-items:center';
+
+        const headerText = document.createElement('span');
+        headerText.id = 'chat-header-text';
+        headerText.textContent = 'Chat - ' + state.onlineCount;
+        header.appendChild(headerText);
+
+        const status = document.createElement('span');
+        status.id = 'connection-status';
+        status.style.cssText = 'width:8px;height:8px;border-radius:50%;background-color:#ff0000;transition:background-color 0.3s ease';
+        status.title = 'Not connected';
+        header.appendChild(status);
+        box.appendChild(header);
+
+        const separator = document.createElement('div');
+        separator.id = 'chat-separator';
+        separator.style.cssText = 'height:1px;background-color:#00ff88;margin:0 4px';
+        box.appendChild(separator);
+
+        const area = document.createElement('div');
+        area.id = 'chat-messages';
+        area.style.cssText = 'flex:1;padding:4px 6px;overflow-y:hidden;color:#ffffff;font-size:13px;line-height:1.3;scroll-behavior:smooth';
+        box.appendChild(area);
+
+        let scrollTimeout;
+        area.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            area.scrollTop += e.deltaY * 0.5;
+            area.style.scrollBehavior = 'auto';
+            clearTimeout(scrollTimeout);
+            scrollTimeout = setTimeout(() => { area.style.scrollBehavior = 'smooth'; }, 150);
+        }, { passive: false });
+
+        const inputContainer = document.createElement('div');
+        inputContainer.id = 'chat-input-container';
+        inputContainer.style.cssText = 'display:none;padding:6px;flex-direction:row;gap:4px';
+
+        const input = document.createElement('input');
+        input.id = 'chat-input';
+        input.type = 'text';
+        input.maxLength = MAX_MSG_LEN;
+        input.autocomplete = 'off';
+        input.placeholder = 'Type a message...';
+        input.style.cssText = 'flex:1;background:rgba(0,0,0,0);border:1px solid #00ff88;border-radius:4px;color:#ffffff;padding:8px;font-size:12px;outline:none';
+        inputContainer.appendChild(input);
+        box.appendChild(inputContainer);
+
+        document.body.appendChild(box);
+        updateConnectionStatus(state.connected);
+        return box;
+    }
+
+    function removeChatbox() {
+        const box = $('survival-chatbox');
+        if (box) box.remove();
+        const overlay = $('chat-resize-overlay');
+        if (overlay) overlay.style.display = 'none';
+        state.inputOpen = false;
+    }
+
+    function openInput() {
+        const box = $('survival-chatbox');
+        const container = $('chat-input-container');
+        const area = $('chat-messages');
+        const input = $('chat-input');
+        if (!box || !container || !area || !input || box.style.display === 'none') return;
+
+        state.inputOpen = true;
+        box.style.opacity = '1';
+        box.style.pointerEvents = 'auto';
+        container.style.display = 'flex';
+        area.style.overflowY = 'auto';
+        input.focus();
+    }
+
+    function closeInput() {
+        const box = $('survival-chatbox');
+        const container = $('chat-input-container');
+        const area = $('chat-messages');
+        const input = $('chat-input');
+        state.inputOpen = false;
+        if (!box || !container || !area || !input) return;
+
+        box.style.opacity = state.settings.opacity;
+        box.style.pointerEvents = 'none';
+        container.style.display = 'none';
+        area.style.overflowY = 'hidden';
+        input.blur();
+    }
+
+    function handleInput(message) {
+        if (message === '/settings') {
+            openSettingsWindow();
+        } else if (message === '/verify') {
+            addSystemMessage('Usage: /verify CODE');
+        } else if (message.startsWith('/verify ')) {
+            handleVerifyCommand(message.substring(8));
+        } else if (message === '/help') {
+            addSystemMessage('━━━━━━━━ CHAT COMMANDS ━━━━━━━━');
+            addSystemMessage('🔒 /verify CODE - Verify with code');
+            addSystemMessage('⚙️  /settings - Open settings menu');
+            addSystemMessage('❓ /help - Show this help');
+            addSystemMessage('━━━━━━ KEYBOARD SHORTCUTS ━━━━━━');
+            addSystemMessage('⌨️  Enter - Open/write chat');
+            addSystemMessage('⌨️  Esc - Close chat input');
+            addSystemMessage('⌨️  Shift+Enter - Hide/show chat');
+            addSystemMessage('⌨️  F1 - Resize mode (change position/size)');
+            addSystemMessage('━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        } else if (message.startsWith('/')) {
+            addSystemMessage('Unknown command. Type /help');
+        } else {
+            sendChatMessage(message);
+        }
+    }
+
+    function setupInputEvents() {
+        const input = $('chat-input');
+        if (!input) return;
+
+        // Keys in the chat field must not leak into the game
+        ['keydown', 'keyup', 'keypress'].forEach((ev) => {
+            input.addEventListener(ev, (e) => e.stopPropagation());
+        });
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                const message = input.value.trim();
+                input.value = '';
+                closeInput();
+                if (message) handleInput(message);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                input.value = '';
+                closeInput();
+            }
+        });
+    }
+
+    // Global shortcuts: registered only ONCE
+    function bindGlobalKeys() {
+        if (state.keysBound) return;
+        state.keysBound = true;
+
+        document.addEventListener('keydown', (e) => {
+            const box = $('survival-chatbox');
+            const resizing = resizeOverlayVisible();
+
+            if (e.key === 'F1') {
+                if (!box && !resizing) return;
+                e.preventDefault();
+                toggleResizeMode();
+                return;
+            }
+
+            if (e.key !== 'Enter' || !box || resizing) return;
+
+            const t = e.target;
+            if (t && t.id === 'chat-input') return; // the input field handles this itself
+            if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (e.shiftKey) {
+                if (box.style.display === 'none') {
+                    box.style.display = 'flex';
+                    closeInput();
+                } else {
+                    closeInput();
+                    box.style.display = 'none';
+                }
+            } else {
+                openInput();
+            }
+        }, true);
+    }
+
+    // ===================== POSITION / SIZE =====================
+    function applySavedChatboxConfig() {
+        const box = $('survival-chatbox');
+        if (!box) return;
+
+        let cfg = null;
+        try { cfg = JSON.parse(storageGet('chatboxConfig') || 'null'); } catch (e) { cfg = null; }
+        if (!cfg || typeof cfg !== 'object') return;
+
+        const px = (v) => {
+            const m = /^(-?\d+(?:\.\d+)?)px$/.exec(String(v));
+            return m ? parseFloat(m[1]) : null;
+        };
+        let left = px(cfg.left), top = px(cfg.top), width = px(cfg.width), height = px(cfg.height);
+        if ([left, top, width, height].some((v) => v === null)) return;
+
+        // Limit to the visible area (e.g. with a smaller window)
+        width = clamp(width, 200, window.innerWidth);
+        height = clamp(height, 100, window.innerHeight);
+        left = clamp(left, 0, Math.max(0, window.innerWidth - width));
+        top = clamp(top, 0, Math.max(0, window.innerHeight - height));
+
+        box.style.left = left + 'px';
+        box.style.top = top + 'px';
+        box.style.width = width + 'px';
+        box.style.height = height + 'px';
+        box.style.right = 'auto';
+        box.style.bottom = 'auto';
+    }
+
+    function resizeOverlayVisible() {
+        const o = $('chat-resize-overlay');
+        return !!o && o.style.display === 'block';
+    }
+
+    function createResizeOverlay() {
+        const overlay = document.createElement('div');
+        overlay.id = 'chat-resize-overlay';
+        overlay.textContent = 'Drag to move - resize at bottom-right - press F1 to save';
+        overlay.style.cssText = [
+            'position:fixed', 'display:none', 'background:white', 'opacity:0.5',
+            'border:2px dashed black', 'z-index:10000', 'resize:both', 'overflow:auto',
+            'cursor:move', 'min-width:200px', 'min-height:100px', 'color:black',
+            'font:12px Arial,sans-serif', 'padding:6px', 'box-sizing:border-box', 'user-select:none'
+        ].join(';');
+        document.body.appendChild(overlay);
+
+        let dragging = false, offsetX = 0, offsetY = 0;
+        overlay.addEventListener('mousedown', (e) => {
+            if (e.target !== overlay) return;
+            const rect = overlay.getBoundingClientRect();
+            const onResizeHandle = e.clientX > rect.right - 15 && e.clientY > rect.bottom - 15;
+            if (onResizeHandle) return;
+            dragging = true;
+            offsetX = e.clientX - overlay.offsetLeft;
+            offsetY = e.clientY - overlay.offsetTop;
+            e.preventDefault();
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            overlay.style.left = (e.clientX - offsetX) + 'px';
+            overlay.style.top = (e.clientY - offsetY) + 'px';
+        });
+        document.addEventListener('mouseup', () => { dragging = false; });
+        return overlay;
+    }
+
+    function toggleResizeMode() {
+        const box = $('survival-chatbox');
+        const overlay = $('chat-resize-overlay') || createResizeOverlay();
+
+        if (!resizeOverlayVisible()) {
+            if (!box) return;
+            closeInput();
+            const rect = box.getBoundingClientRect();
+            overlay.style.left = rect.left + 'px';
+            overlay.style.top = rect.top + 'px';
+            overlay.style.width = rect.width + 'px';
+            overlay.style.height = rect.height + 'px';
+            overlay.style.display = 'block';
+            box.style.display = 'none';
+        } else {
+            const rect = overlay.getBoundingClientRect();
+            overlay.style.display = 'none';
+            if (!box) return;
+
+            box.style.left = Math.round(rect.left) + 'px';
+            box.style.top = Math.round(rect.top) + 'px';
+            box.style.width = Math.round(rect.width) + 'px';
+            box.style.height = Math.round(rect.height) + 'px';
+            box.style.right = 'auto';
+            box.style.bottom = 'auto';
+            box.style.display = 'flex';
+
+            storageSet('chatboxConfig', JSON.stringify({
+                left: box.style.left,
+                top: box.style.top,
+                width: box.style.width,
+                height: box.style.height
+            }));
+        }
+    }
+
+    // ===================== SETTINGS WINDOW =====================
+    function openSettingsWindow() {
+        const existing = $('chat-settings-overlay');
+        if (existing) { existing.remove(); return; }
+
+        const s = state.settings;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'chat-settings-overlay';
+        overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:10001;display:flex;justify-content:center;align-items:center;';
+
+        const win = document.createElement('div');
+        win.id = 'chat-settings-window';
+        win.style.cssText = 'background:#1a1a1a;border:2px solid #ffffff;border-radius:12px;padding:20px;width:400px;max-width:90%;max-height:90%;overflow-y:auto;color:#fff;font-family:Arial,sans-serif;';
+
+        const sizeOptions = FONT_SIZES
+        .map((v) => '<option value="' + v + '">' + v + (v === '13px' ? ' (Normal)' : '') + '</option>')
+        .join('');
+        const familyOptions = FONT_FAMILIES
+        .map((f) => '<option value="' + f.value.replace(/"/g, '&quot;') + '">' + f.label + '</option>')
+        .join('');
+        const opacityPct = Math.round(parseFloat(s.opacity) * 100);
+        const fieldStyle = 'width:100%;padding:8px;background:#2a2a2a;color:#fff;border:1px solid #ffffff;border-radius:4px;';
+        const colorStyle = 'width:100%;height:40px;border:1px solid #ffffff;border-radius:4px;background:#2a2a2a;cursor:pointer;';
+
+        win.innerHTML =
+            '<h2 style="color:#ffffff;margin-top:0;text-align:center;font-size:24px;">⚙️ Chat Settings</h2>' +
+
+            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Font Size:</label>' +
+            '<select id="setting-fontsize" style="' + fieldStyle + '">' + sizeOptions + '</select></div>' +
+
+            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Opacity: <span id="opacity-value">' + opacityPct + '%</span></label>' +
+            '<input type="range" id="setting-opacity" min="20" max="100" value="' + opacityPct + '" style="width:100%;"></div>' +
+
+            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Chat Border Color:</label>' +
+            '<input type="color" id="setting-color" value="' + s.chatColor + '" style="' + colorStyle + '"></div>' +
+
+            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Your Name Color:</label>' +
+            '<input type="color" id="setting-namecolor" value="' + s.nameColor + '" style="' + colorStyle + '"></div>' +
+
+            '<div style="margin-bottom:15px;"><label style="display:flex;align-items:center;cursor:pointer;">' +
+            '<input type="checkbox" id="setting-namebold" ' + (s.nameBold ? 'checked' : '') + ' style="margin-right:10px;width:18px;height:18px;cursor:pointer;">Bold Names</label></div>' +
+
+            '<div style="margin-bottom:15px;"><label style="display:flex;align-items:center;cursor:pointer;">' +
+            '<input type="checkbox" id="setting-border" ' + (s.showBorder ? 'checked' : '') + ' style="margin-right:10px;width:18px;height:18px;cursor:pointer;">Show Chat Border</label></div>' +
+
+            '<div style="margin-bottom:20px;"><label style="display:block;margin-bottom:5px;">Font Family:</label>' +
+            '<select id="setting-fontfamily" style="' + fieldStyle + '">' + familyOptions + '</select></div>' +
+
+            '<div style="display:flex;gap:10px;margin-top:20px;">' +
+            '<button id="settings-reset" style="flex:1;padding:10px;background:#ff4444;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">🔄 Reset</button>' +
+            '<button id="settings-save" style="flex:1;padding:10px;background:#ffffff;color:#000;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">💾 Save</button>' +
+            '<button id="settings-close" style="flex:1;padding:10px;background:#666;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">✖ Close</button>' +
+            '</div>';
+
+        overlay.appendChild(win);
+        document.body.appendChild(overlay);
+
+        const el = (id) => $(id);
+        el('setting-fontsize').value = s.fontSize;
+        el('setting-fontfamily').value = s.fontFamily;
+
+        el('setting-opacity').addEventListener('input', function () {
+            el('opacity-value').textContent = this.value + '%';
+        });
+
+        const fillForm = (v) => {
+            const pct = Math.round(parseFloat(v.opacity) * 100);
+            el('setting-fontsize').value = v.fontSize;
+            el('setting-opacity').value = pct;
+            el('opacity-value').textContent = pct + '%';
+            el('setting-color').value = v.chatColor;
+            el('setting-namecolor').value = v.nameColor;
+            el('setting-namebold').checked = v.nameBold;
+            el('setting-border').checked = v.showBorder;
+            el('setting-fontfamily').value = v.fontFamily;
+        };
+
+        // Keys in the settings window must not go to the game; Esc closes it
+        overlay.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') overlay.remove();
+        });
+        overlay.addEventListener('keyup', (e) => e.stopPropagation());
+
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+
+        el('settings-reset').addEventListener('click', () => {
+            const defaults = defaultSettings();
+            fillForm(defaults);
+            state.settings = defaults;
+            saveSettings(defaults);
+            applySettings(defaults);
+            addSystemMessage('✅ Settings reset to default!');
+        });
+
+        el('settings-save').addEventListener('click', () => {
+            const next = sanitizeSettings({
+                fontSize: el('setting-fontsize').value,
+                opacity: (el('setting-opacity').value / 100).toFixed(2),
+                chatColor: el('setting-color').value,
+                nameColor: el('setting-namecolor').value,
+                showBorder: el('setting-border').checked,
+                fontFamily: el('setting-fontfamily').value,
+                nameBold: el('setting-namebold').checked
+            });
+            state.settings = next;
+            saveSettings(next);
+            applySettings(next);
+            addSystemMessage('✅ Settings saved successfully!');
+            overlay.remove();
+        });
+
+        el('settings-close').addEventListener('click', () => overlay.remove());
+    }
+
+    // ===================== START / STOP =====================
+    function startChat() {
+        removeChatbox();
+        state.settings = loadSettings();
+        createChatbox();
+        applySavedChatboxConfig();
+        setupInputEvents();
+        bindGlobalKeys();
+        applySettings(state.settings);
+        connectToServer();
+    }
+
+    function stopChat() {
+        removeChatbox();
+        disconnectFromServer();
+    }
+
+    // "Survival/Team Chat" entry in the Starblast menu
+    function injectMenuSetting() {
+        let attempts = 0;
+        const timer = setInterval(() => {
+            attempts++;
+            if (attempts > 50) {
+                clearInterval(timer);
+                console.log('❌ Could not inject chat setting into menu');
+                return;
+            }
+            try {
+                const settings = window.module && window.module.exports && window.module.exports.settings;
+                if (!settings) return;
+                for (const key in settings) {
+                    const setting = settings[key];
+                    if (setting && setting.shake && !setting.survivalchat) {
+                        setting.survivalchat = {
+                            name: 'Survival/Team Chat',
+                            value: storageGet('survivalchat') === 'true',
+                            skipauto: true,
+                            filter: 'default,app,mobile'
+                        };
+                        console.log('✅ Chat setting injected into menu');
+                        clearInterval(timer);
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.log('Settings injection failed:', e);
+            }
+        }, 500);
+    }
+
+    function initSurvivalChat() {
+        injectMenuSetting();
+
+        let waitAttempts = 0;
+        const MAX_WAIT_ATTEMPTS = 90;   // wait ~3 minutes for Starblast to initialize
+        let currentGameId = null;
+
+        const timer = setInterval(() => {
+            try {
+                const settings = window.module && window.module.exports && window.module.exports.settings;
+
+                if (!settings) {
+                    if (++waitAttempts > MAX_WAIT_ATTEMPTS) {
+                        console.error('❌ Chat initialization failed: Starblast not found');
+                        clearInterval(timer);
+                    }
+                    return;
+                }
+
+                // From here on, monitoring runs permanently (even if you only join a game late)
+                if (!isChatEnabled()) {
+                    if (currentGameId !== null || $('survival-chatbox')) stopChat();
+                    currentGameId = null;
+                    return;
+                }
+
+                for (const key in settings) {
+                    const setting = settings[key];
+                    const info = setting && setting.mode &&
+                          setting.mode.id && setting.mode.id !== 'welcome' && setting.mode.game_info;
+                    if (!info) continue;
+
+                    const gameId = info.id || info.servertime;
+                    if (info.servertime && gameId !== currentGameId) {
+                        currentGameId = gameId;
+                        console.log(setting.mode.id.toUpperCase() + ' detected - starting chat');
+                        startChat();
+                    }
+                    return;
+                }
+
+                // No survival/team game anymore
+                if (currentGameId !== null) {
+                    currentGameId = null;
+                    stopChat();
+                }
+            } catch (e) {
+                console.log('Chat check error:', e);
+            }
+        }, 2000);
+    }
+
+    // The script runs at document-start (because of the presets). The chat needs
+    // the finished DOM, so it only starts after DOMContentLoaded.
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initSurvivalChat, { once: true });
+    } else {
+        initSurvivalChat();
+    }
+})();
+
+// =====================================================================
+// MODULE 3: Ally radar
+// =====================================================================
+(function () {
+    "use strict";
+
+    const TTL = 4000;
+    const EDGE = 34;
+    const SEND_MS = 85;
+    const SMOOTH = 30;
+    const EXTRAP = 0.2;
+    const LAG = 0.06;
+    const MOVE_MIN = 6;
+    const MAP_CLAMP = 0.95;
+    const COLORS = { leader: "#ffd23f", killer: "#ff5a5a", ally: "#00ff88" };
+
+    const allies = new Map();
+    const roles = new Map();
+    let cv = null, ctx = null, H = null, coreRef = null;
+    let hud = null, hudAt = 0, hooked = false, hookAt = 0, hookCore = null;
+    let lastSend = 0, lastFrame = 0;
+
+    const report = (id, d) => {
+        if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y)) return;
+        const now = Date.now();
+        const a = allies.get(id);
+        if (a) { a.name = d.name || a.name; a.gid = d.gid; a.px = a.tx; a.py = a.ty; a.prt = a.rt; a.tx = d.x; a.ty = d.y; a.rt = now; a.t = now; }
+        else allies.set(id, { name: d.name || "", gid: d.gid, x: d.x, y: d.y, tx: d.x, ty: d.y, px: d.x, py: d.y, rt: now, prt: now, vx: 0, vy: 0, t: now });
+    };
+    const drop = (id) => allies.delete(id);
+    const tag = (name, role) => { role ? roles.set(name, role) : roles.delete(name); };
+
+    function resolveCore() {
+        const s = window.module && window.module.exports && window.module.exports.settings;
+        if (!s) return null;
+        if (coreRef && coreRef.mode && coreRef.mode.game_info) return coreRef;
+        for (const k in s) { const c = s[k]; if (c && c.mode && c.mode.game_info) return c; }
+        return null;
+    }
+
+    function resolveSelf(core) {
+        let status = null, world = null;
+        for (const k in core) {
+            const v = core[k];
+            if (!v || typeof v !== "object") continue;
+            if (!status && v.status && typeof v.status.x === "number" && typeof v.status.alive === "boolean") status = v.status;
+            if (!world && v.collectibles && v.laserticles) world = v;
+        }
+        let cam = null;
+        if (world) for (const k in world) { const v = world[k]; if (v && v.isCamera && typeof v.fov === "number") { cam = v; break; } }
+        return status && cam ? { status, cam, world, size: core.size || (world && world.size) || 800 } : null;
+    }
+
+    // the game's radar points object (uniform "mypos"); its world matrix is the HUD pixel space
+    function findHud(core) {
+        if (hud && hud.node.parent && hud.node.material) return hud;
+        const now = Date.now();
+        if (now - hudAt < 1000) return null;
+        hudAt = now;
+        const seen = new Set();
+        let node = null;
+        (function walk(o, d) {
+            if (!o || d > 10 || typeof o !== "object" || seen.has(o) || node) return;
+            seen.add(o);
+            if (seen.size > 15000) return;
+            if (o.type === "Points" && o.material && o.material.uniforms && o.material.uniforms.mypos) { node = o; return; }
+            for (const k in o) {
+                let v;
+                try { v = o[k]; } catch (e) { continue; }
+                if (v && typeof v === "object" && !v.isVector3 && !v.isMatrix4 && !v.isBufferGeometry && !v.isMaterial && !ArrayBuffer.isView(v) && typeof v !== "function") walk(v, d + 1);
+            }
+        })(core.display && core.display.screen, 0);
+        hud = node && node.parent ? { node, V: node.position.constructor } : null;
+        return hud;
+    }
+
+    // read-only hook on the radar's ship update: record each player's fresh position by id (zero network delay). Never alters the radar.
+    function installHook(core) {
+        if (hooked && hookCore === core) return;
+        const now = Date.now();
+        if (now - hookAt < 1000) return;
+        hookAt = now;
+        const seen = new Set();
+        let mgr = null;
+        (function walk(o, d) {
+            if (!o || d > 10 || typeof o !== "object" || seen.has(o) || mgr) return;
+            seen.add(o);
+            if (seen.size > 15000) return;
+            if (typeof o.updateShips === "function" && o.material && o.material.uniforms && o.material.uniforms.mypos) { mgr = o; return; }
+            for (const k in o) {
+                let v;
+                try { v = o[k]; } catch (e) { continue; }
+                if (v && typeof v === "object" && !v.isVector3 && !v.isMatrix4 && !v.isBufferGeometry && !v.isMaterial && !ArrayBuffer.isView(v) && typeof v !== "function") walk(v, d + 1);
+            }
+        })(core.display && core.display.screen, 0);
+        if (!mgr) return;
+        const proto = Object.getPrototypeOf(mgr);
+        if (!proto || typeof proto.updateShips !== "function") return;
+        if (!proto.updateShips.__ally) {
+            const orig = proto.updateShips;
+            proto.updateShips = function (t) {
+                try {
+                    const m = {};
+                    let n = 1;
+                    while (n + 2 < t.byteLength) { m[t.getUint8(n)] = [t.getInt8(n + 1) / 128, t.getInt8(n + 2) / 128]; n += 3; }
+                    window.__radarPkt = m;
+                    window.__radarPktT = Date.now();
+                    window.__radarPktSource = "anonymous";
+                } catch (e) {}
+                return orig.apply(this, arguments);
+            };
+            proto.updateShips.__ally = true;
+        }
+        // Normal leaderboard radar packets use 8 bytes per player in the
+        // inspected game build. Detect the method by its structure, not its name.
+        for (const key of Object.getOwnPropertyNames(proto)) {
+            const fn = proto[key];
+            if (typeof fn !== 'function' || fn.__allyNormal) continue;
+            const source = Function.prototype.toString.call(fn);
+            if (!/getUint8\(1\)/.test(source) || !/getInt8/.test(source) || !/posmap/.test(source) || !/\+=8/.test(source)) continue;
+            proto[key] = function (data) {
+                const result = fn.apply(this, arguments);
+                try {
+                    if (!data || typeof data.getUint8 !== 'function' || typeof data.getInt8 !== 'function' || data.byteLength < 2) return result;
+                    const count = data.getUint8(1);
+                    if (2 + count * 8 > data.byteLength) return result;
+                    const positions = {};
+                    for (let i = 0, offset = 2; i < count; i++, offset += 8) {
+                        positions[data.getUint8(offset)] = [data.getInt8(offset + 1) / 128, data.getInt8(offset + 2) / 128];
+                    }
+                    window.__radarPkt = positions;
+                    window.__radarPktT = Date.now();
+                    window.__radarPktSource = 'normal';
+                } catch (_) {}
+                return result;
+            };
+            proto[key].__allyNormal = true;
+            window.__radarNormalHookInstalled = true;
+        }
+        hooked = true;
+        hookCore = core;
+    }
+
+    function readSelf() {
+        const core = resolveCore();
+        if (!core) { coreRef = null; H = null; return null; }
+        if (core !== coreRef || !H) { coreRef = core; H = resolveSelf(core); }
+        if (!H || !H.status.alive) return null;
+        const cam = H.cam;
+        const halfH = cam.position.z * Math.tan(cam.fov * Math.PI / 360);
+        const gid = H.status.id != null ? H.status.id : H.world && H.world.O1Ol1 && H.world.O1Ol1.status ? H.world.O1Ol1.status.id : undefined;
+        return {
+            core, x: H.status.x, y: H.status.y, halfW: halfH * cam.aspect, halfH, size: H.size, gid,
+            io: core.IO1I1 || H.size / 2 || 400,
+            zoom: (core.mode && core.mode.radar_zoom) || 2
+        };
+    }
+
+    function ensureCanvas() {
+        if (cv && document.body.contains(cv)) return;
+        cv = document.createElement("canvas");
+        cv.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:9997";
+        document.body.appendChild(cv);
+        ctx = cv.getContext("2d");
+        resize();
+        addEventListener("resize", resize);
+    }
+    function resize() { if (cv) { cv.width = innerWidth; cv.height = innerHeight; } }
+
+    const colorOf = (name) => COLORS[roles.get(name)] || COLORS.ally;
+
+    function text(x, y, color, str) {
+        ctx.font = "11px Play, Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(0,0,0,.8)";
+        ctx.strokeText(str, x, y);
+        ctx.fillStyle = color;
+        ctx.fillText(str, x, y);
+    }
+    function dot(x, y, color, r, label) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, 6.283);
+        ctx.fill();
+        if (label) text(x + 8, y + 4, color, label);
+    }
+    function arrow(x, y, ang, color, label) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(-7, 6);
+        ctx.lineTo(-7, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        if (label) text(x, y - 12, color, label);
+    }
+    // Opaque badge covers the native point when both positions coincide.
+    function marker(x, y, color, ang, moving) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 7;
+        ctx.fillStyle = "#071b18";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.rotate(moving ? ang : -Math.PI / 2);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(4.5, 0);
+        ctx.lineTo(-3, 3);
+        ctx.lineTo(-1.5, 0);
+        ctx.lineTo(-3, -3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+    }
+    const gameCanvas = () => Array.prototype.find.call(document.querySelectorAll("canvas"), (c) => c !== cv) || null;
+    const wrap1 = (v) => ((v + 1) % 2 + 2) % 2 - 1;
+    // Separate per-point mask; never changes the game's positions or sizes.
+    let maskState = null, maskError = null, maskedPoints = 0;
+    function updateNativeMask(node, packet, now) {
+        try {
+            maskedPoints = 0;
+            if (!node || !node.geometry || !node.material) { maskError = "radar indisponible"; return; }
+            const geo = node.geometry, mat = node.material;
+            const shaderCode = mat.vertexShader || '';
+            const pointExpression = shaderCode.match(/gl_PointSize\s*=\s*([A-Za-z_$][\w$]*)\s*\*\s*([A-Za-z_$][\w$]*)\s*;/);
+            const pointVar = pointExpression && [pointExpression[1], pointExpression[2]].find(k => geo.getAttribute(k));
+            const pos = geo.getAttribute('position'), type = geo.getAttribute('type'), size = pointVar && geo.getAttribute(pointVar);
+            if (!pos || !type || !size) { maskError = 'attributs radar absents: ' + [!pos && 'position', !type && 'type', !size && 'taille'].filter(Boolean).join(', '); return; }
+            if (typeof pos.constructor !== 'function') { maskError = 'constructeur de position absent'; return; }
+            if (!maskState || maskState.geo !== geo || maskState.mat !== mat) {
+                if (maskState) {
+                    maskState.mat.vertexShader = maskState.shader; maskState.mat.needsUpdate = true;
+                    maskState.geo.removeAttribute('allyVisibility');
+                }
+                const shader = mat.vertexShader;
+                const statement = pointExpression && pointExpression[0];
+                const opacityAssignment = pointVar && shader.match(new RegExp('opacity\\s*=\\s*clamp\\(\\s*' + pointVar + '\\s*,\\s*0(?:\\.0)?\\s*,\\s*1(?:\\.0)?\\s*\\)\\s*;'));
+                if (typeof shader !== 'string' || !statement || !opacityAssignment) { maskState = null; maskError = "shader radar différent"; return; }
+                const values = new Float32Array(pos.count); values.fill(1);
+                const attr = new pos.constructor(values, 1);
+                geo.addAttribute('allyVisibility', attr);
+                mat.vertexShader = 'attribute float allyVisibility;\n' + shader.replace(statement, statement + '\n  gl_PointSize *= allyVisibility;').replace(opacityAssignment[0], opacityAssignment[0].replace(/;\s*$/, ' * allyVisibility;'));
+                mat.needsUpdate = true;
+                maskState = { geo, mat, shader, attr, values };
+            }
+            const wanted = new Set();
+            if (packet) for (const a of allies.values()) {
+                if (now - a.t > TTL || a.gid == null) continue;
+                const f = packet[a.gid]; if (!f) continue;
+                let match = -1, duplicate = false;
+                for (let i = 0; i < pos.count; i++) {
+                    if (size.getX(i) <= 0 || pos.getZ(i) !== 0 || ![1,2,3].includes(type.getX(i))) continue;
+                    if (Math.abs(pos.getX(i)-f[0]) > 0.00001 || Math.abs(pos.getY(i)-f[1]) > 0.00001) continue;
+                    if (match !== -1) { duplicate = true; break; } match = i;
+                }
+                if (match !== -1 && !duplicate) wanted.add(match);
+            }
+            maskedPoints = wanted.size; maskError = null;
+            let changed = false;
+            for (let i = 0; i < maskState.values.length; i++) {
+                const value = wanted.has(i) ? 0 : 1;
+                if (maskState.values[i] !== value) { maskState.values[i] = value; changed = true; }
+            }
+            if (changed) maskState.attr.needsUpdate = true;
+        } catch (e) { maskError = String(e && e.message || e); }
+    }
+
+    function tick() {
+        requestAnimationFrame(tick);
+        if (!document.body) return;
+        ensureCanvas();
+        ctx.clearRect(0, 0, cv.width, cv.height);
+
+        const now = Date.now();
+        const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 0.016;
+        lastFrame = now;
+
+        const self = readSelf();
+        if (!self) return;
+        const S = self.size;
+
+        try { installHook(self.core); } catch (e) {}
+
+        if (now - lastSend > SEND_MS && window.__sendAllyPos) {
+            lastSend = now;
+            window.__sendAllyPos({ x: self.x, y: self.y, gid: self.gid });
+        }
+
+        const ease = Math.min(1, dt * SMOOTH);
+        const wrapS = (v) => (S ? v - S * Math.round(v / S) : v);
+        for (const a of allies.values()) {
+            const dtr = (a.rt - a.prt) / 1000;
+            let vx = 0, vy = 0;
+            if (dtr > 0.01 && dtr < 1) { vx = wrapS(a.tx - a.px) / dtr; vy = wrapS(a.ty - a.py) / dtr; }
+            a.vx = vx; a.vy = vy;
+            const ahead = Math.min(EXTRAP, (now - a.rt) / 1000 + LAG);
+            a.x += wrapS(a.tx + vx * ahead - a.x) * ease;
+            a.y += wrapS(a.ty + vy * ahead - a.y) * ease;
+        }
+
+        const w = cv.width, h = cv.height, cx = w / 2, cy = h / 2;
+
+        // the game's minimap: project exactly like the native radar
+        const hd = findHud(self.core);
+        let mp = null, gcv = null, gr = null, vv = null, mw = null;
+        if (hd) {
+            hd.node.updateMatrixWorld();
+            mp = hd.node.material.uniforms.mypos.value;
+            mw = hd.node.matrixWorld;
+            vv = new hd.V();
+            gcv = gameCanvas();
+            if (gcv) gr = gcv.getBoundingClientRect();
+        }
+        const pkt = (window.__radarPkt && now - window.__radarPktT < 2000) ? window.__radarPkt : null;
+        // The game's radar updates may arrive less often than twice a second.
+        // Mask only while the old coordinates still match a unique live buffer point.
+        const maskPkt = window.__radarPkt && now - window.__radarPktT < TTL ? window.__radarPkt : null;
+        if (hd) updateNativeMask(hd.node, maskPkt, now);
+
+        for (const [id, a] of allies) {
+            if (now - a.t > TTL) { allies.delete(id); continue; }
+            const color = colorOf(a.name);
+
+            let dx = a.x - self.x, dy = a.y - self.y;
+            if (S) { dx -= S * Math.round(dx / S); dy -= S * Math.round(dy / S); }
+            const nx = dx / self.halfW, ny = -dy / self.halfH;
+
+            if (Math.abs(nx) <= 1 && Math.abs(ny) <= 1) {
+                dot(cx + nx * cx, cy + ny * cy, color, 5, a.name);
+            } else {
+                const k = 1 / Math.max(Math.abs(nx), Math.abs(ny));
+                const ex = nx * k, ey = ny * k;
+                arrow(cx + ex * (cx - EDGE), cy + ey * (cy - EDGE), Math.atan2(ey, ex), color, a.name);
+            }
+
+            // Minimap: prefer native coordinates and smoothly transition to relay when needed.
+            if (hd && gr && mp) {
+                let anx, any;
+                const f = pkt && a.gid != null ? pkt[a.gid] : null;
+                // Keep one continuous position across native/relay source changes.
+                // Radar coordinates have steps of 1/128: suppress one-step
+                // oscillation around a stationary target instead of chasing it.
+                const targetX = f ? f[0] : a.x / self.io;
+                const targetY = f ? f[1] : a.y / self.io;
+                if (a.nativeGid !== a.gid || a.nativeX == null) {
+                    a.nativeX = targetX; a.nativeY = targetY; a.nativeGid = a.gid;
+                } else if (Number.isFinite(targetX) && Number.isFinite(targetY)) {
+                    const dx = wrap1(targetX - a.nativeX), dy = wrap1(targetY - a.nativeY);
+                    const distance = Math.hypot(dx, dy);
+                    const deadzone = 1.05 / 128;
+                    if (distance > deadzone) {
+                        const smoothing = 1 - Math.exp(-8 * dt);
+                        const step = Math.min((distance - deadzone) * smoothing, 0.9 * dt);
+                        a.nativeX = wrap1(a.nativeX + dx / distance * step);
+                        a.nativeY = wrap1(a.nativeY + dy / distance * step);
+                    }
+                }
+                anx = a.nativeX; any = a.nativeY;
+                let lx = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(anx - mp.x) * self.zoom));
+                let ly = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(any - mp.y) * self.zoom));
+                vv.set(lx, ly, 0).applyMatrix4(mw);
+                const px = gr.left + vv.x * gr.width / gcv.width;
+                const py = gr.top + vv.y * gr.height / gcv.height;
+                marker(px, py, color, Math.atan2(-a.vy, a.vx), Math.hypot(a.vx, a.vy) > MOVE_MIN);
+            }
+        }
+    }
+
+    // Background tabs can pause animation frames; send the latest available
+    // game position separately. Browsers may still throttle background timers.
+    setInterval(() => {
+        if (!document.hidden || !window.__sendAllyPos) return;
+        try {
+            const self = readSelf();
+            if (self) window.__sendAllyPos({ x: self.x, y: self.y, gid: self.gid });
+        } catch (_) {}
+    }, 1000);
+    function diagnostics() {
+        let self = null; try { self = readSelf(); } catch (_) {}
+        const packetAgeMs = window.__radarPktT ? Date.now() - window.__radarPktT : null;
+        const packet = packetAgeMs !== null && packetAgeMs < 2000 ? window.__radarPkt : null;
+        let nativeMatches = 0, withId = 0;
+        for (const a of allies.values()) if (a.gid != null) { withId++; if (packet && packet[a.gid]) nativeMatches++; }
+        return { allies: allies.size, alliesWithGameId: withId, nativeRadarHookInstalled: !!hooked,
+            currentCoreMatchesHook: !!(self && hookCore === self.core), ownGameIdAvailable: !!(self && Number.isInteger(self.gid)),
+            nativeMaskInstalled: !!maskState, nativePointsMasked: maskedPoints, nativeMaskError: maskError,
+            normalRadarHookInstalled: !!window.__radarNormalHookInstalled, nativePacketSource: window.__radarPktSource || null,
+            maskPacketAgeLimitMs: TTL, nativePacketAgeMs: packetAgeMs, nativePacketPlayers: packet ? Object.keys(packet).length : 0,
+            alliesMatchedToNativeRadar: nativeMatches, pageHidden: document.hidden };
+    }
+    window.AllyRadar = { report, drop, tag, diagnostics };
+    requestAnimationFrame(tick);
+})();
+
+})();
+
+
