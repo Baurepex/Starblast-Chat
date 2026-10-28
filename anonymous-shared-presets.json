@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "name": "Rashaz",
+      "preset": {
+        "badge": "empire",
+        "finish": "alloy",
+        "laser": "1",
+        "shipColor": "0",
+        "lastNickname": "ɢᴏҒ Ʀᴀꜱʜᴀᴢ"
+      }
+    },
+    {
+      "name": "ECP - 7҉ LIMBO 7҉",
+      "preset": {
+        "badge": "halo",
+        "finish": "gold",
+        "laser": "1",
+        "shipColor": "48",
+        "lastNickname": "7҉ LIMBO 7҉"
+      }
+    },
+    {
+      "name": "ECP - ☯ <⚔⛨⛏> ☯",
+      "preset": {
+        "badge": "pmf",
+        "finish": "alloy",
+        "laser": "0",
+        "shipColor": "204",
+        "lastNickname": "☯ <⚔⛨⛏> ☯"
+      }
+    },
+    {
+      "name": "ECP - Ꞧ†ԱꞨꞭȺꞤ",
+      "preset": {
+        "badge": "pirate",
+        "finish": "gold",
+        "laser": "3",
+        "shipColor": "240",
+        "lastNickname": "Ꞧ†ԱꞨꞭȺꞤ"
+      }
+    },
+    {
+      "name": "ECP - 💕 ƝVƦ▸CREED",
+      "preset": {
+        "badge": "star",
+        "finish": "alloy",
+        "laser": "2",
+        "shipColor": "156",
+        "lastNickname": "💕 ƝVƦ▸CREED"
+      }
+    },
+    {
+      "name": "ECP - ☾ ZΣX",
+      "preset": {
+        "badge": "blank",
+        "finish": "alloy",
+        "laser": "1",
+        "shipColor": "228",
+        "lastNickname": "☾ ZΣX"
+      }
+    },
+    {
+      "name": "ECP - 愛 UZUN",
+      "preset": {
+        "badge": "empire",
+        "finish": "titanium",
+        "laser": "3",
+        "shipColor": "252",
+        "lastNickname": "愛 UZUN"
+      }
+    },
+    {
+      "name": "ECP - HLTI",
+      "preset": {
+        "badge": "empire",
+        "finish": "carbon",
+        "laser": "3",
+        "shipColor": "228",
+        "lastNickname": "HLTI"
+      }
+    },
+    {
+      "name": "☾ Ʈ⍵Ꭵᗪꪖ⳽Ꮒ.༊",
+      "preset": {
+        "badge": "csf",
+        "finish": "alloy",
+        "laser": "2",
+        "shipColor": "276",
+        "lastNickname": "☾ Ʈ⍵Ꭵᗪꪖ⳽Ꮒ.༊"
+      }
+    },
+    {
+      "name": "ECP - SᄅF̶ ʟᴇᴠᴀ4ᴇᴋ_くそっ",
+      "preset": {
+        "badge": "unge",
+        "finish": "carbon",
+        "laser": "2",
+        "shipColor": "282",
+        "lastNickname": "SᄅF̶ ʟᴇᴠᴀ4ᴇᴋ_くそっ"
+      }
+    },
+    {
+      "name": "ECP - solo Ⅳ",
+      "preset": {
+        "badge": "http://starblast.io/ecp/sdcchamp.png",
+        "finish": "titanium",
+        "laser": "3",
+        "shipColor": "204",
+        "lastNickname": "solo Ⅳ"
+      }
+    },
+    {
+      "name": "ECP - ₲ŁⱤ⇝₲ɄȻȻƗ ⚓",
+      "preset": {
+        "badge": "http://starblast.io/ecp/srcchamp.png",
+        "finish": "kurtrenkleri",
+        "laser": "3",
+        "shipColor": "192",
+        "lastNickname": "₲ŁⱤ⇝₲ɄȻȻƗ ⚓"
+      }
+    },
+    {
+      "name": "ECP TEST",
+      "preset": {
+        "badge": "http://starblast.io/ecp/srcchamp.png",
+        "finish": "kurtrenkleri",
+        "laser": "3",
+        "shipColor": "192",
+        "lastNickname": "ECP Test"
+      }
+    },
+    {
+      "name": "ECP - ₲ⱠⱤ ⇝ Sᴀᴠᴀɢᴇ",
+      "preset": {
+        "badge": "halo",
+        "finish": "carbon",
+        "laser": "2",
+        "shipColor": "240",
+        "lastNickname": "₲ⱠⱤ ⇝ Sᴀᴠᴀɢᴇ"
+      }
+    },
+    {
+      "name": "ECP - F R I V",
+      "preset": {
+        "badge": "dt-friv-v1",
+        "finish": "dtp1_03_garnet",
+        "laser": "0",
+        "shipColor": "0",
+        "lastNickname": "F R I V"
+      }
+    },
+    {
+      "name": "ECP - ₲ⱠⱤ⇝ SAMUMU2A ⇝",
+      "preset": {
+        "badge": "http://starblast.io/ecp/srcchamp.png",
+        "finish": "onyx",
+        "laser": "2",
+        "shipColor": "120",
+        "lastNickname": "₲ⱠⱤ⇝ SAMUMU2A ⇝"
+      }
+    },
+    {
+      "name": "ECP - ₲ⱠⱤ ⇝ ZEUS BEST",
+      "preset": {
+        "badge": "http://starblast.io/ecp/sdcchamp.png",
+        "finish": "gold",
+        "laser": "3",
+        "shipColor": "240",
+        "lastNickname": "₲ⱠⱤ ⇝ ZEUS BEST"
+      }
+    },
+    {
+      "name": "ECP - ₲ⱠⱤ ⇝ Ɨ₴ØƗⱧ₭ƗⱠⱠ",
+      "preset": {
+        "badge": "csf",
+        "finish": "carbon",
+        "laser": "2",
+        "shipColor": "258",
+        "lastNickname": "₲ⱠⱤ ⇝ Ɨ₴ØƗⱧ₭ƗⱠⱠ"
+      }
+    },
+    {
+      "name": "ECP - ₲ⱠⱤ ⇝ DARUS",
+      "preset": {
+        "badge": "alliance",
+        "finish": "gold",
+        "laser": "0",
+        "shipColor": "0",
+        "lastNickname": "₲ⱠⱤ ⇝ DARUS"
+      }
+    },
+    {
+      "name": "ECP - ₲ⱠⱤ ⇝AL13ERTO",
+      "preset": {
+        "badge": "discord",
+        "finish": "carbon",
+        "laser": "3",
+        "shipColor": "228",
+        "lastNickname": "₲ⱠⱤ ⇝AL13ERTO"
+      }
+    },
+    {
+      "name": "ECP - ɆØ₮⇝🆂🅽🅰🅺🅴⚕",
+      "preset": {
+        "badge": "blank",
+        "finish": "alloy",
+        "laser": "3",
+        "shipColor": "60",
+        "lastNickname": "ɆØ₮⇝🆂🅽🅰🅺🅴⚕"
+      }
+    }
+  ]
+}
