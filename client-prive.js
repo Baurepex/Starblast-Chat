@@ -113,7 +113,18 @@ try {
 // Cosmetic styles are local to the client and shared only through the verified chat.
 window.__squadStyle = (() => {
     const key = 'squadNameStyle1';
-    const defaults = { enabled: false, color1: '#00ff88', color2: '#66ccff', accent: '#00ff88', font: 'Arial', banner: 'none', image: '' };
+    const googleFonts = ['Exo 2','Orbitron','Bebas Neue','Press Start 2P','Monoton','Faster One','Bungee Shade','Rubik Glitch','Cinzel','Righteous','Nosifer','Black Ops One','Creepster','Butcherman','Pirata One','UnifrakturCook','Metal Mania','Great Vibes','Sacramento','Dancing Script','Pacifico','Lobster','Bangers','Luckiest Guy','Fredoka One','Permanent Marker','Wallpoet','Aldrich','Jura','Zen Dots','Tilt Warp','Rubik Wet Paint','Rubik Iso','Rubik Spray Paint','Rubik Vinyl','Bungee Inline','Bungee Spice','Fascinate','Frijole','Trade Winds'];
+    const fonts = ['Arial','Georgia','Verdana','Courier New','Trebuchet MS','Impact', ...googleFonts];
+    const loadedFonts = new Set();
+    function loadFont(font) {
+        if (!googleFonts.includes(font) || loadedFonts.has(font)) return;
+        loadedFonts.add(font);
+        const link = document.createElement('link'); link.rel = 'stylesheet';
+        const weight = font === 'UnifrakturCook' ? ':wght@700' : '';
+        link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(font).replace(/%20/g, '+') + weight + '&display=swap';
+        (document.head || document.documentElement).appendChild(link);
+    }
+    const defaults = { enabled: false, color1: '#00ff88', color2: '#66ccff', accent: '#00ff88', font: 'Arial', banner: 'none', image: '', opacity:0.75 };
     const remote = new Map(), images = new Map();
     function read() {
         try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(key) || '{}')); }
@@ -121,10 +132,11 @@ window.__squadStyle = (() => {
     }
     function save(value) {
         localStorage.setItem(key, JSON.stringify(value));
+        loadFont(value.font);
         window.dispatchEvent(new Event('squad-style-changed'));
     }
     function set(data) {
-        if (data && typeof data.id === 'string' && typeof data.name === 'string' && data.style && typeof data.style === 'object') remote.set(data.id, data);
+        if (data && typeof data.id === 'string' && typeof data.name === 'string' && data.style && typeof data.style === 'object') { remote.set(data.id, data); loadFont(data.style.font); }
     }
     function get(gid, name, own) {
         if (own) return read();
@@ -150,7 +162,8 @@ window.__squadStyle = (() => {
         element.style.webkitBackgroundClip = 'text';
         element.style.color = 'transparent';
     }
-    return { read, save, set, get, byName, getImage, applyElement, drop: id => remote.delete(id), clear: () => remote.clear() };
+    loadFont(read().font);
+    return { read, save, set, get, byName, getImage, applyElement, loadFont, fonts, drop: id => remote.delete(id), clear: () => remote.clear() };
 })();
 
 // =====================================================================
@@ -813,6 +826,28 @@ window.__squadStyle = (() => {
         const origFill = proto.fillText;
         const origStroke = proto.strokeText;
         const origMeasure = proto.measureText;
+        const origRect = proto.fillRect, origImage = proto.drawImage;
+        const boardRows = new WeakMap();
+        let paintingBanner = false;
+        // Both the survival scoreboard and TeamBoard paint the row before its
+        // icons and name. Capture those exact game coordinates for this context.
+        proto.fillRect = function (x, y, width, height) {
+            if (!paintingBanner && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && width >= 50 && height >= 4 && width > height * 3 && height < this.canvas.height / 3) {
+                boardRows.set(this, {x, y, width, height, images:[]});
+            }
+            return origRect.apply(this, arguments);
+        };
+        proto.drawImage = function (...args) {
+            const row = !paintingBanner && boardRows.get(this);
+            if (row) {
+                const offset = args.length === 9 ? 5 : 1;
+                const x = Number(args[offset]), y = Number(args[offset + 1]);
+                const width = args.length === 3 ? Number(args[0].width) : Number(args[offset + 2]);
+                const height = args.length === 3 ? Number(args[0].height) : Number(args[offset + 3]);
+                if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && x < row.x + row.width && x + width > row.x && y < row.y + row.height && y + height > row.y && row.images.length < 4) row.images.push({args, alpha:this.globalAlpha});
+            }
+            return origImage.apply(this, args);
+        };
 
         // Runs for every drawn text -> keep the work to a minimum.
         proto.fillText = function (text, ...rest) {
@@ -854,11 +889,15 @@ window.__squadStyle = (() => {
                 this.save();
                 try {
                     const x = Number(rest[0]) || 0, y = Number(rest[1]) || 0;
-                    const px = (this.font.match(/[\d.]+px/) || ['14px'])[0];
-                    if (rank && this.canvas === window.__squadBoardCanvas && style.banner !== 'none') {
-                        const scale = this.getTransform ? Math.abs(this.getTransform().a) || 1 : 1;
-                        const left = 2, width = Math.max(1, this.canvas.width / scale - 4), height = parseFloat(px) * 1.5, top = y - parseFloat(px) * 0.95;
-                        this.globalAlpha = 0.65;
+                    const px = (this.font.match(/[\d.]+(?:px|pt)/) || ['14px'])[0];
+                    const row = boardRows.get(this);
+                    if (row && this.textAlign === 'left' && x >= row.x && x < row.x + row.width && y >= row.y && y <= row.y + row.height && style.banner !== 'none') {
+                        const left = row.x, width = row.width, height = row.height, top = row.y;
+                        paintingBanner = true;
+                        this.save();
+                        try {
+                        this.beginPath(); this.rect(left, top, width, height); this.clip();
+                        this.globalAlpha = Number.isFinite(style.opacity) ? Math.max(0.1, Math.min(1, style.opacity)) : 0.75;
                         const image = style.banner === 'image' && window.__squadStyle.getImage(style.image);
                         if (image) this.drawImage(image, left, top, width, height);
                         else if (style.banner !== 'image') {
@@ -873,7 +912,12 @@ window.__squadStyle = (() => {
                             if (style.banner === 'neon' || style.banner === 'plate') { this.strokeStyle = style.accent; this.lineWidth = style.banner === 'neon' ? 2 : 1; this.strokeRect(left, top, width, height); }
                             if (style.banner === 'scan') { this.fillStyle = style.color2; this.globalAlpha = 0.3; for (let row = top + 2; row < top + height; row += 4) this.fillRect(left, row, width, 1); }
                         }
+                        } finally { this.restore(); }
+                        // The original game draws the badge and ship icon before the name.
+                        // Restore them on top of the banner, outside its clipped area.
+                        for (const image of row.images) { this.globalAlpha = image.alpha; origImage.apply(this, image.args); }
                         this.globalAlpha = 1;
+                        paintingBanner = false;
                     }
                     this.font = 'bold ' + px + ' "' + style.font + '", sans-serif';
                     const width = this.measureText(out).width;
@@ -882,7 +926,7 @@ window.__squadStyle = (() => {
                     this.fillStyle = gradient;
                     this.shadowColor = style.color1; this.shadowBlur = glow;
                     return origFill.call(this, out, ...rest);
-                } finally { this.restore(); }
+                } finally { paintingBanner = false; this.restore(); }
             }
             if (color === null) {
                 return origFill.call(this, out, ...rest);
@@ -931,7 +975,7 @@ window.__squadStyle = (() => {
             const own = text.includes(OWN) || (!text.includes(DUP) && isOwnName(text));
             const style = (text.includes(MARK) || own) && window.__squadStyle.get(idFromText(text), rank ? rank[2] : out, own);
             if (!style || !style.enabled) return original.call(this, out, ...rest);
-            const font = this.font, px = (font.match(/[\d.]+px/) || ['14px'])[0];
+            const font = this.font, px = (font.match(/[\d.]+(?:px|pt)/) || ['14px'])[0];
             try { this.font = 'bold ' + px + ' "' + style.font + '", sans-serif'; return original.call(this, out, ...rest); }
             finally { this.font = font; }
         };
@@ -2783,21 +2827,31 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         cosmetic.innerHTML = '<h3>Name style</h3><p>Shared with verified client users. Banners appear on the leaderboard.</p>' +
             '<label><input type="checkbox" id="style-enabled"> Enable my style</label>' +
             '<p>Text colours <input type="color" id="style-color1"> <input type="color" id="style-color2"></p>' +
-            '<p>Font <select id="style-font"><option>Arial</option><option>Georgia</option><option>Verdana</option><option>Courier New</option><option>Trebuchet MS</option><option>Impact</option></select></p>' +
+            '<p>Font <select id="style-font">' + window.__squadStyle.fonts.map(font => '<option>' + font + '</option>').join('') + '</select></p>' +
             '<p>Banner <select id="style-banner"><option value="none">None</option><option value="plate">Plate</option><option value="sweep">Sweep</option><option value="neon">Neon</option><option value="chevron">Chevron</option><option value="split">Split</option><option value="scan">Scan</option><option value="image">Picture</option></select> <input type="color" id="style-accent"></p>' +
+            '<p><label>Banner opacity <input type="range" id="style-opacity" min="10" max="100" step="5"></label> <span id="style-opacity-value"></span></p>' +
             '<p><label>Banner picture <input type="file" id="style-image" accept="image/png,image/jpeg,image/webp"></label></p>' +
-            '<p id="style-preview" style="font-size:18px;font-weight:bold">Your name preview</p><p id="style-image-status"></p>';
+            '<div id="style-preview-row" style="padding:10px;margin:8px 0;border:1px solid #555;border-radius:5px;background:#101522"><span id="style-preview" style="font-size:18px;font-weight:bold">Your name preview</span></div><p id="style-image-status"></p>';
         const styleInput = id => cosmetic.querySelector('#style-' + id);
         const styleDraft = window.__squadStyle.read();
         styleInput('enabled').checked = styleDraft.enabled;
         for (const field of ['color1','color2','accent','font','banner']) styleInput(field).value = styleDraft[field];
+        styleInput('opacity').value = Math.round((Number.isFinite(styleDraft.opacity) ? styleDraft.opacity : 0.75) * 100);
         let imagePending = false;
         const previewStyle = () => {
             const current = {enabled:true, color1:styleInput('color1').value, color2:styleInput('color2').value, font:styleInput('font').value};
             const preview = styleInput('preview'); preview.textContent = window.__squadGameName || getUsername();
+            styleInput('opacity-value').textContent = styleInput('opacity').value + '%';
             window.__squadStyle.applyElement(preview, current);
+            const row = styleInput('preview-row'), banner = styleInput('banner').value, accent = styleInput('accent').value;
+            row.style.background = '#101522';
+            if (banner === 'image' && styleDraft.image) row.style.background = 'linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25)), url("' + styleDraft.image + '") center / cover';
+            else if (banner === 'split') row.style.background = 'linear-gradient(110deg,' + accent + ' 60%,' + current.color2 + ' 60%)';
+            else if (banner !== 'none') row.style.background = 'linear-gradient(90deg,' + accent + ',#101522)';
+            row.style.borderColor = banner === 'neon' ? accent : '#555';
         };
         cosmetic.addEventListener('input', previewStyle); previewStyle();
+        styleInput('font').addEventListener('change', () => { const value = {...styleDraft, font:styleInput('font').value}; window.__squadStyle.loadFont(value.font); });
         styleInput('image').addEventListener('change', () => {
             const file = styleInput('image').files[0];
             if (!file) return;
@@ -2806,13 +2860,14 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             const url = URL.createObjectURL(file), img = new Image();
             img.onload = () => {
                 try {
-                    const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 32;
-                    const c = canvas.getContext('2d'), scale = Math.max(128 / img.width, 32 / img.height);
-                    c.drawImage(img, (128 - img.width * scale) / 2, (32 - img.height * scale) / 2, img.width * scale, img.height * scale);
+                    const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 64;
+                    let c = canvas.getContext('2d'), scale = Math.max(canvas.width / img.width, canvas.height / img.height);
+                    c.drawImage(img, (canvas.width - img.width * scale) / 2, (canvas.height - img.height * scale) / 2, img.width * scale, img.height * scale);
                     let data = canvas.toDataURL('image/jpeg', 0.65);
                     if (data.length > 6500) data = canvas.toDataURL('image/jpeg', 0.3);
+                    if (data.length > 6500) { canvas.width = 128; canvas.height = 32; c = canvas.getContext('2d'); scale = Math.max(128 / img.width, 32 / img.height); c.drawImage(img, (128 - img.width * scale) / 2, (32 - img.height * scale) / 2, img.width * scale, img.height * scale); data = canvas.toDataURL('image/jpeg', 0.3); }
                     if (data.length > 6500) throw new Error('Image is still too large');
-                    styleDraft.image = data; styleInput('banner').value = 'image'; styleInput('image-status').textContent = 'Picture ready.';
+                    styleDraft.image = data; styleInput('banner').value = 'image'; styleInput('image-status').textContent = 'Picture ready.'; previewStyle();
                 } catch (_) { styleInput('image-status').textContent = 'Could not prepare this picture.'; }
                 imagePending = false; URL.revokeObjectURL(url);
             };
@@ -2851,6 +2906,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             if (imagePending) return;
             styleDraft.enabled = styleInput('enabled').checked;
             for (const field of ['color1','color2','accent','font','banner']) styleDraft[field] = styleInput(field).value;
+            styleDraft.opacity = Number(styleInput('opacity').value) / 100;
             if (styleDraft.banner === 'image' && !styleDraft.image) styleDraft.banner = 'none';
             window.__squadStyle.save(styleDraft);
         });
