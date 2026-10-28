@@ -126,15 +126,20 @@ window.__squadStyle = (() => {
     }
     const defaults = { enabled: false, color1: '#00ff88', color2: '#66ccff', accent: '#00ff88', font: 'Arial', banner: 'none', image: '', opacity:0.75 };
     const remote = new Map(), images = new Map();
+    let cachedStyle = null;
     function read() {
-        try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(key) || '{}')); }
-        catch (_) { return { ...defaults }; }
+        if (cachedStyle) return cachedStyle;
+        try { cachedStyle = Object.assign({}, defaults, JSON.parse(localStorage.getItem(key) || '{}')); }
+        catch (_) { cachedStyle = { ...defaults }; }
+        return cachedStyle;
     }
     function save(value) {
         localStorage.setItem(key, JSON.stringify(value));
+        cachedStyle = {...value};
         loadFont(value.font);
         window.dispatchEvent(new Event('squad-style-changed'));
     }
+    window.addEventListener('storage', event => { if (event.key === key) cachedStyle = null; });
     function set(data) {
         if (data && typeof data.id === 'string' && typeof data.name === 'string' && data.style && typeof data.style === 'object') { remote.set(data.id, data); loadFont(data.style.font); }
     }
@@ -180,7 +185,7 @@ window.__squadStyle = (() => {
     const TAG = "[SB PRESETS]";
 
     /** true = verbose console output (packets, drawn texts). */
-    const DEBUG = true;
+    const DEBUG = false;
 
     const log = (...args) => console.log(TAG, ...args);
     const debug = (...args) => DEBUG && console.log(TAG, ...args);
@@ -362,6 +367,7 @@ window.__squadStyle = (() => {
     function writePresets(presets) {
         try {
             localStorage.setItem(STORE_KEY, JSON.stringify(presets));
+            if (window.__syncPresets) window.__syncPresets();
         } catch (e) {
             console.error(TAG, "Saving presets failed:", e);
             alert("Presets could not be saved.");
@@ -462,8 +468,8 @@ window.__squadStyle = (() => {
     // LOAD / SAVE PRESETS
     // =========================================================
 
-    function loadPreset(name, useNick) {
-        const data = readPresets()[name];
+    function loadPreset(name, useNick, sharedData) {
+        const data = sharedData || readPresets()[name];
 
         if (!data) return;
 
@@ -1134,6 +1140,12 @@ window.__squadStyle = (() => {
         log("Installing WebSocket hook");
 
         const WrappedWebSocket = new Proxy(NativeWebSocket, {
+            // A proxy forwards setPrototypeOf/defineProperty to its target. Do
+            // not mutate the native constructor to mark or link the wrapper.
+            get(target, property, receiver) {
+                if (property === '__sbPresetHook') return true;
+                return Reflect.get(target, property, receiver);
+            },
             construct(target, args, newTarget) {
                 const ws = Reflect.construct(target, args, newTarget);
 
@@ -1150,19 +1162,7 @@ window.__squadStyle = (() => {
             }
         });
 
-        // Important for WebSocket.OPEN, CONNECTING, etc.
-        try {
-            Object.setPrototypeOf(WrappedWebSocket, NativeWebSocket);
-
-            WrappedWebSocket.prototype = NativeWebSocket.prototype;
-
-            Object.defineProperty(WrappedWebSocket, "__sbPresetHook", {
-                value: true
-            });
-        } catch (e) {
-            debug("Could not set WebSocket metadata:", e);
-        }
-
+        // The proxy already forwards static constants and the native prototype.
         window.WebSocket = WrappedWebSocket;
 
         log("WebSocket hook active");
@@ -1262,10 +1262,10 @@ window.__squadStyle = (() => {
         }
         #sb-presets-root *            { box-sizing: border-box; font-family: inherit; }
         #sb-presets-root .sbp-btn {
-            background: rgba(30, 70, 110, .55);
-            color: #d6ecff;
-            border: 1px solid rgba(127, 212, 255, .4);
-            border-radius: 2px;
+            background: rgba(20, 45, 39, .72);
+            color: #d9fff3;
+            border: 1px solid rgba(99, 216, 174, .35);
+            border-radius: 4px;
             padding: 4px 9px;
             font-size: 11px;
             text-transform: uppercase;
@@ -1274,8 +1274,8 @@ window.__squadStyle = (() => {
             transition: background .12s, box-shadow .12s;
         }
         #sb-presets-root .sbp-btn:hover {
-            background: rgba(50, 110, 170, .7);
-            box-shadow: 0 0 8px rgba(127, 212, 255, .45);
+            background: rgba(26, 92, 70, .75);
+            box-shadow: 0 0 8px rgba(99, 216, 174, .3);
         }
         #sb-presets-root .sbp-toggle {
             padding: 2px 8px;
@@ -1297,10 +1297,10 @@ window.__squadStyle = (() => {
             max-height: 82vh;
             margin-top: 5px;
             overflow: auto;
-            background: rgba(8, 16, 28, .94);
-            border: 1px solid rgba(127, 212, 255, .4);
-            border-radius: 3px;
-            box-shadow: 0 0 18px rgba(80, 170, 255, .2), 0 8px 24px rgba(0, 0, 0, .5);
+            background: linear-gradient(145deg,rgba(15, 29, 28, .97),rgba(5, 10, 12, .97));
+            border: 1px solid rgba(99, 216, 174, .35);
+            border-radius: 8px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, .55);
             scrollbar-width: thin;
             scrollbar-color: #3a6a94 transparent;
         }
@@ -1322,9 +1322,9 @@ window.__squadStyle = (() => {
         }
         #sb-presets-root .sbp-tab:hover  { color: #d6ecff; }
         #sb-presets-root .sbp-tab.active {
-            color: #7fd4ff;
-            border-bottom-color: #7fd4ff;
-            text-shadow: 0 0 8px rgba(127, 212, 255, .7);
+            color: #83eac8;
+            border-bottom-color: #83eac8;
+            text-shadow: 0 0 8px rgba(99, 216, 174, .5);
         }
         #sb-presets-root .sbp-pane    { padding: 10px; }
         #sb-presets-root .sbp-section { margin-bottom: 14px; }
@@ -1661,7 +1661,7 @@ window.__squadStyle = (() => {
 
         const toggle = el("button", "", {
             className: "sbp-btn sbp-toggle",
-            textContent: "Menu"
+            textContent: "ANONYMOUS"
         });
 
         panel = el("div", "display:none;", { className: "sbp-panel" });
@@ -1751,7 +1751,8 @@ window.__squadStyle = (() => {
 
         const names = Object.keys(readPresets());
 
-        if (!names.length) {
+        const shared = Array.isArray(window.__sharedPresetItems) ? window.__sharedPresetItems : [];
+        if (!names.length && !shared.length) {
             presetList.append(
                 el("div", "", {
                     className: "sbp-empty",
@@ -1796,6 +1797,15 @@ window.__squadStyle = (() => {
             presetList.append(
                 el("div", "display:flex;gap:4px;margin-bottom:4px;", null, load, del)
             );
+        }
+
+        if (shared.length) {
+            presetList.append(el('div', 'margin:12px 0 6px;color:#8edec4;font-weight:bold;', {textContent:'Shared presets'}));
+            for (const item of shared.slice(-1000).reverse()) {
+                if (!item || typeof item.name !== 'string' || !item.preset || typeof item.preset !== 'object') continue;
+                const button = createButton(item.name, () => loadPreset(item.name, nickBox.checked, sanitizePreset(item.preset)), 'width:100%;text-align:left;margin-bottom:4px;');
+                presetList.append(button);
+            }
         }
 
         presetList.scrollTop = oldScroll;
@@ -1980,6 +1990,7 @@ window.__squadStyle = (() => {
         if (started) return;
 
         started = true;
+        window.addEventListener('shared-presets-updated', renderPresets);
 
         console.log(`%c${TAG} started`, "color:#00ff88;font-weight:bold");
 
@@ -2134,7 +2145,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         const separator = $('chat-separator');
 
         if (box) {
-            box.style.opacity = state.inputOpen ? '1' : s.opacity;
+            box.style.opacity = state.inputOpen && !$('chat-settings-overlay') ? '1' : s.opacity;
             box.style.borderColor = s.showBorder ? s.chatColor : 'transparent';
             box.style.fontFamily = s.fontFamily;
         }
@@ -2203,7 +2214,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
     function updateOnlineCount(count) {
         state.onlineCount = Number.isFinite(count) ? count : 0;
         const headerText = $('chat-header-text');
-        if (headerText) headerText.textContent = 'Chat - ' + state.onlineCount;
+        if (headerText) headerText.textContent = 'ANONYMOUS · ' + state.onlineCount;
     }
 
     function updateConnectionStatus(connected) {
@@ -2259,13 +2270,35 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         const sendStyle = () => {
             clearTimeout(styleTimer);
             styleTimer = setTimeout(() => {
-                if (state.verified && socket.connected) socket.emit('nameStyle', {name: window.__squadGameName || getUsername(), style: window.__squadStyle.read()});
+                if (state.verified && socket.connected) {
+                    const style = {...window.__squadStyle.read()};
+                    if (style.banner !== 'image') style.image = '';
+                    socket.emit('nameStyle', {name: window.__squadGameName || getUsername(), style});
+                }
             }, 750);
         };
         window.addEventListener('squad-style-changed', sendStyle);
         window.addEventListener('squad-name-changed', sendStyle);
         socket.on('nameStyles', items => { if (Array.isArray(items)) items.forEach(window.__squadStyle.set); });
         socket.on('nameStyle', window.__squadStyle.set);
+        let presetTimer = null, sharedAvailable = false;
+        window.__syncPresets = () => {
+            clearTimeout(presetTimer);
+            presetTimer = setTimeout(() => {
+                if (!state.verified || !socket.connected || !sharedAvailable) return;
+                try {
+                    const saved = JSON.parse(localStorage.getItem('sbShipPresets') || '{}');
+                    const entries = Object.entries(saved).filter(([name, preset]) => typeof name === 'string' && preset && typeof preset === 'object').map(([name, preset]) => ({name, preset}));
+                    for (let i = 0; i < entries.length; i += 100) socket.emit('sharePresets', entries.slice(i, i + 100));
+                } catch (_) { addSystemMessage('Could not sync local presets.'); }
+            }, 750);
+        };
+        socket.on('sharedPresetsStatus', data => { sharedAvailable = !!(data && data.available); if (sharedAvailable) window.__syncPresets(); });
+        socket.on('sharedPresets', data => {
+            window.__sharedPresetItems = data && Array.isArray(data.presets) ? data.presets : [];
+            window.dispatchEvent(new Event('shared-presets-updated'));
+        });
+        socket.on('sharedPresetsError', data => addSystemMessage(data && data.message || 'Shared presets unavailable.'));
 
         socket.on('squadAlert', (d) => { if (state.verified) showSquadAlert(d); });
         socket.on('allyPos', (d) => window.AllyRadar && AllyRadar.report(d.id, d));
@@ -2473,14 +2506,14 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
 
         const box = document.createElement('div');
         box.id = 'survival-chatbox';
-box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:188px;box-sizing:border-box;background:transparent;border:2px solid #00ff88;border-radius:8px;font-family:Arial,sans-serif;z-index:9998;display:flex;flex-direction:column;transition:opacity 0.2s ease;opacity:0.75;pointer-events:none';
+box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:188px;box-sizing:border-box;background:linear-gradient(145deg,rgba(8,15,19,.86),rgba(4,8,12,.74));border:1px solid #00ff88;border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.32);font-family:Arial,sans-serif;z-index:9998;display:flex;flex-direction:column;transition:opacity 0.2s ease;opacity:0.75;pointer-events:none';
         const header = document.createElement('div');
         header.id = 'chat-header';
         header.style.cssText = 'color:#00ff88;font-size:14px;font-weight:bold;padding:4px 8px;text-shadow:2px 2px 4px black;display:flex;justify-content:space-between;align-items:center';
 
         const headerText = document.createElement('span');
         headerText.id = 'chat-header-text';
-        headerText.textContent = 'Chat - ' + state.onlineCount;
+        headerText.textContent = 'ANONYMOUS · ' + state.onlineCount;
         header.appendChild(headerText);
 
         const status = document.createElement('span');
@@ -2785,7 +2818,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
         const win = document.createElement('div');
         win.id = 'chat-settings-window';
-        win.style.cssText = 'background:#1a1a1a;border:2px solid #ffffff;border-radius:12px;padding:20px;width:400px;max-width:90%;max-height:90%;overflow-y:auto;color:#fff;font-family:Arial,sans-serif;';
+        win.style.cssText = 'background:linear-gradient(145deg,#121c20,#080d10);border:1px solid #32675c;border-radius:12px;padding:20px;width:400px;max-width:90%;max-height:90%;overflow-y:auto;color:#edf8f5;font-family:Arial,sans-serif;box-shadow:0 18px 60px rgba(0,0,0,.65);';
 
         const sizeOptions = FONT_SIZES
         .map((v) => '<option value="' + v + '">' + v + (v === '13px' ? ' (Normal)' : '') + '</option>')
@@ -2798,7 +2831,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const colorStyle = 'width:100%;height:40px;border:1px solid #ffffff;border-radius:4px;background:#2a2a2a;cursor:pointer;';
 
         win.innerHTML =
-            '<h2 style="color:#ffffff;margin-top:0;text-align:center;font-size:24px;">⚙️ Chat Settings</h2>' +
+            '<h2 style="color:#d8fff4;margin-top:0;text-align:center;font-size:22px;letter-spacing:2px;">ANONYMOUS</h2><p style="text-align:center;color:#8eb5a9;margin-top:-10px">Chat settings</p>' +
 
             '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Font Size:</label>' +
             '<select id="setting-fontsize" style="' + fieldStyle + '">' + sizeOptions + '</select></div>' +
@@ -2839,7 +2872,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             '<p><label>Banner picture <input type="file" id="style-image" accept="image/png,image/jpeg,image/webp"></label></p>' +
             '<div id="style-preview-row" style="padding:10px;margin:8px 0;border:1px solid #555;border-radius:5px;background:#101522"><span id="style-preview" style="font-size:18px;font-weight:bold">Your name preview</span></div><p id="style-image-status"></p>';
         const styleInput = id => cosmetic.querySelector('#style-' + id);
-        const styleDraft = window.__squadStyle.read();
+        const styleDraft = {...window.__squadStyle.read()};
         styleInput('enabled').checked = styleDraft.enabled;
         for (const field of ['color1','color2','accent','font','banner']) styleInput(field).value = styleDraft[field];
         styleInput('opacity').value = Math.round((Number.isFinite(styleDraft.opacity) ? styleDraft.opacity : 0.75) * 100);
@@ -2861,26 +2894,21 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         styleInput('image').addEventListener('change', () => {
             const file = styleInput('image').files[0];
             if (!file) return;
-            if (file.size > 5 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) { styleInput('image-status').textContent = 'Choose a PNG, JPEG or WebP under 5 MB.'; return; }
-            imagePending = true; styleInput('image-status').textContent = 'Preparing image…';
-            const url = URL.createObjectURL(file), img = new Image();
-            img.onload = () => {
-                try {
-                    const canvas = document.createElement('canvas');
-                    const scale = Math.min(256 / img.width, 128 / img.height, 1);
-                    canvas.width = Math.max(1, Math.round(img.width * scale)); canvas.height = Math.max(1, Math.round(img.height * scale));
-                    let c = canvas.getContext('2d');
-                    c.drawImage(img, 0, 0, canvas.width, canvas.height);
-                    let data = canvas.toDataURL('image/jpeg', 0.65);
-                    if (data.length > 6500) data = canvas.toDataURL('image/jpeg', 0.3);
-                    if (data.length > 6500) { canvas.width = Math.max(1, Math.round(canvas.width / 2)); canvas.height = Math.max(1, Math.round(canvas.height / 2)); c = canvas.getContext('2d'); c.drawImage(img, 0, 0, canvas.width, canvas.height); data = canvas.toDataURL('image/jpeg', 0.3); }
-                    if (data.length > 6500) throw new Error('Image is still too large');
-                    styleDraft.image = data; styleInput('banner').value = 'image'; styleInput('image-status').textContent = 'Picture ready.'; previewStyle();
-                } catch (_) { styleInput('image-status').textContent = 'Could not prepare this picture.'; }
-                imagePending = false; URL.revokeObjectURL(url);
+            if (file.size > 2 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) { styleInput('image-status').textContent = 'Choose a PNG, JPEG or WebP up to 2 MB.'; return; }
+            imagePending = true; styleInput('image-status').textContent = 'Checking image…';
+            const reader = new FileReader();
+            reader.onload = () => {
+                const img = new Image();
+                img.onload = () => {
+                    if (img.naturalWidth > 4096 || img.naturalHeight > 4096) styleInput('image-status').textContent = 'Maximum image dimensions: 4096 × 4096.';
+                    else { styleDraft.image = reader.result; styleInput('banner').value = 'image'; styleInput('image-status').textContent = 'Original picture ready.'; previewStyle(); }
+                    imagePending = false;
+                };
+                img.onerror = () => { imagePending = false; styleInput('image-status').textContent = 'Could not load this picture.'; };
+                img.src = reader.result;
             };
-            img.onerror = () => { imagePending = false; URL.revokeObjectURL(url); styleInput('image-status').textContent = 'Could not load this picture.'; };
-            img.src = url;
+            reader.onerror = () => { imagePending = false; styleInput('image-status').textContent = 'Could not read this picture.'; };
+            reader.readAsDataURL(file);
         });
         win.insertBefore(cosmetic, win.lastElementChild);
 
@@ -2916,7 +2944,8 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             for (const field of ['color1','color2','accent','font','banner']) styleDraft[field] = styleInput(field).value;
             styleDraft.opacity = Number(styleInput('opacity').value) / 100;
             if (styleDraft.banner === 'image' && !styleDraft.image) styleDraft.banner = 'none';
-            window.__squadStyle.save(styleDraft);
+            try { window.__squadStyle.save(styleDraft); }
+            catch (_) { addSystemMessage('Could not save the name style. Try a smaller banner image.'); }
         });
         const closeShortcuts = () => { shortcutCapture = null; };
         win.querySelector('#settings-close').addEventListener('click', closeShortcuts);
@@ -2943,6 +2972,26 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             el('setting-border').checked = v.showBorder;
             el('setting-fontfamily').value = v.fontFamily;
         };
+
+        // Changes are applied and saved as the user makes them.
+        const applyLiveChatSettings = () => {
+            const next = sanitizeSettings({
+                fontSize: el('setting-fontsize').value,
+                opacity: (el('setting-opacity').value / 100).toFixed(2),
+                chatColor: el('setting-color').value,
+                nameColor: el('setting-namecolor').value,
+                showBorder: el('setting-border').checked,
+                fontFamily: el('setting-fontfamily').value,
+                nameBold: el('setting-namebold').checked
+            });
+            state.settings = next;
+            saveSettings(next);
+            applySettings(next);
+        };
+        for (const id of ['setting-fontsize','setting-opacity','setting-color','setting-namecolor','setting-namebold','setting-border','setting-fontfamily']) {
+            el(id).addEventListener('input', applyLiveChatSettings);
+            el(id).addEventListener('change', applyLiveChatSettings);
+        }
 
         // Keys in the settings window must not go to the game; Esc closes it
         overlay.addEventListener('keydown', (e) => {
@@ -3557,5 +3606,6 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 })();
 
 })();
+
 
 
