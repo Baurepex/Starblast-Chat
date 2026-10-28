@@ -122,6 +122,45 @@ app.use((req, res, next) => {
 });
 app.get('/', (req, res) => res.type('text/plain').send('Starblast chat server running'));
 app.get('/health', (req, res) => res.type('text/plain').send('ok'));
+
+// Private client distribution: separate high-entropy loader tokens, never in source or URLs.
+// Set CLIENT_LOADER_TOKENS to comma-separated 64-character random hex tokens on Render.
+const crypto = require('crypto');
+const path = require('path');
+const loaderHashes = (process.env.CLIENT_LOADER_TOKENS || '').split(',')
+  .map(v => v.trim()).filter(v => /^[a-fA-F0-9]{64}$/.test(v))
+  .map(v => crypto.createHash('sha256').update(v).digest());
+const loaderFailures = new Map();
+const LOADER_WINDOW = 10 * 60 * 1000, LOADER_LIMIT = 8;
+setInterval(() => { const now = Date.now(); for (const [k,v] of loaderFailures) if (now - v.start > LOADER_WINDOW) loaderFailures.delete(k); }, LOADER_WINDOW).unref();
+app.post('/private-client', express.text({ type: 'text/plain', limit: '128b' }), (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('Vary', 'Origin');
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
+  if (!loaderHashes.length) return res.status(503).send('Private client unavailable');
+  // Socket address is deliberately used rather than trusting spoofable forwarding headers.
+  // Behind a proxy this may rate-limit several users together.
+  const ip = req.socket.remoteAddress || 'unknown', now = Date.now();
+  let entry = loaderFailures.get(ip);
+  if (entry && now - entry.start >= LOADER_WINDOW) { loaderFailures.delete(ip); entry = null; }
+  if (entry && entry.count >= LOADER_LIMIT) return res.status(429).send('Too many attempts');
+  const token = typeof req.body === 'string' ? req.body.trim() : '';
+  const validFormat = /^[a-fA-F0-9]{64}$/.test(token);
+  const candidate = crypto.createHash('sha256').update(token).digest();
+  let allowed = false;
+  for (const hash of loaderHashes) allowed = crypto.timingSafeEqual(candidate, hash) || allowed;
+  if (!validFormat || !allowed) {
+    if (!entry) entry = { start: now, count: 0 };
+    entry.count++; loaderFailures.set(ip, entry);
+    return res.status(403).send('Access denied');
+  }
+  loaderFailures.delete(ip);
+  return res.type('application/javascript').sendFile(path.join(__dirname, 'client-prive.js'), err => {
+    if (err && !res.headersSent) res.status(503).send('Private client unavailable');
+  });
+});
+
 app.get('/special-keys', (req, res) => {
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
