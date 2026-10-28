@@ -1,3 +1,14 @@
+// ==UserScript==
+// @name         Anon Client test
+// @namespace    Anonymous
+// @version      2.0
+// @description  Have fun
+// @author       Xixioso
+// @license
+// @match        https://starblast.io/*
+// @run-at       document-start
+// @grant        none
+// ==/UserScript==
 (async function () {
 'use strict';
 if (localStorage.getItem('selftag') === null) localStorage.setItem('selftag', 'true');
@@ -2059,6 +2070,24 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         }
     }
 
+    const SQUAD_SHORTCUTS_KEY = 'squadAlertShortcutsV1';
+    const alertTypes = ['sun', 'leader', 'help'];
+    let shortcutCapture = null;
+    let alertBannerTimer = null;
+    function readShortcuts() {
+        try { const x = JSON.parse(storageGet(SQUAD_SHORTCUTS_KEY) || '{}'); return x && typeof x === 'object' ? x : {}; } catch (_) { return {}; }
+    }
+    function showSquadAlert(data) {
+        if (!data || !['sun','leader','help','custom'].includes(data.type) || typeof data.username !== 'string' || typeof data.message !== 'string') return;
+        if (data.type === 'help' && typeof data.id === 'string' && window.AllyRadar) window.AllyRadar.help(data.id);
+        if (!document.body) return;
+        let el = document.getElementById('squad-alert-banner');
+        if (!el) { el = document.createElement('div'); el.id = 'squad-alert-banner'; el.style.cssText = 'position:fixed;top:6%;left:50%;transform:translateX(-50%);z-index:10002;pointer-events:none;max-width:80vw;text-align:center;padding:12px 24px;border-radius:10px;background:rgba(5,12,18,.86);border:2px solid #35f6c1;color:white;font:bold 22px Arial,sans-serif;text-shadow:0 2px 5px black;box-shadow:0 0 18px rgba(0,0,0,.5)'; document.body.appendChild(el); }
+        el.style.borderColor = data.type === 'help' ? '#ff4a4a' : '#35f6c1';
+        el.textContent = data.username.slice(0,24) + ': ' + data.message.slice(0,120);
+        el.style.display = 'block';
+        clearTimeout(alertBannerTimer); alertBannerTimer = setTimeout(() => { el.style.display = 'none'; }, 6000);
+    }
     function createSocket() {
         const socket = window.io(SERVER_URL, {
             transports: ['websocket', 'polling'],
@@ -2070,6 +2099,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         });
         state.socket = socket;
 
+        socket.on('squadAlert', (d) => { if (state.verified) showSquadAlert(d); });
         socket.on('allyPos', (d) => window.AllyRadar && AllyRadar.report(d.id, d));
         socket.on('allyGone', (d) => window.AllyRadar && AllyRadar.drop(d.id));
         window.__sendAllyPos = (p) => { if (state.verified && socket.connected) socket.emit('allyPos', p); };
@@ -2367,7 +2397,12 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
     }
 
     function handleInput(message) {
-        if (message === '/settings') {
+        if (message === '/alert' || message.startsWith('/alert ')) {
+            const content = message.slice(6).trim();
+            if (!content) { addSystemMessage('Usage: /alert MESSAGE'); return; }
+            if (!state.socket || !state.socket.connected || !state.verified) { addSystemMessage('Connect and verify before sending an alert.'); return; }
+            state.socket.emit('squadAlert', { type: 'custom', message: content.slice(0, 120) });
+        } else if (message === '/settings') {
             openSettingsWindow();
         } else if (message === '/verify') {
             addSystemMessage('Usage: /verify CODE');
@@ -2377,6 +2412,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             addSystemMessage('━━━━━━━━ CHAT COMMANDS ━━━━━━━━');
             addSystemMessage('🔒 /verify CODE - Verify with code');
             addSystemMessage('⚙️  /settings - Open settings menu');
+            addSystemMessage('🚨 /alert MESSAGE - Send a squad alert');
             addSystemMessage('❓ /help - Show this help');
             addSystemMessage('━━━━━━ KEYBOARD SHORTCUTS ━━━━━━');
             addSystemMessage('⌨️  Enter - Open/write chat');
@@ -2423,6 +2459,15 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         document.addEventListener('keydown', (e) => {
             const box = $('survival-chatbox');
             const resizing = resizeOverlayVisible();
+            if (shortcutCapture || document.getElementById('chat-settings-overlay')) return;
+            const target = e.target;
+            if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && target && !/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !target.isContentEditable) {
+                const bindings = readShortcuts();
+                const type = alertTypes.find(k => bindings[k] && bindings[k] === e.code);
+                if (type && state.socket && state.socket.connected && state.verified) {
+                    e.preventDefault(); e.stopPropagation(); state.socket.emit('squadAlert', { type }); return;
+                }
+            }
 
             if (e.key === 'F1') {
                 if (!box && !resizing) return;
@@ -2612,6 +2657,35 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             '<button id="settings-close" style="flex:1;padding:10px;background:#666;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">✖ Close</button>' +
             '</div>';
 
+        // Alert shortcuts are unassigned by default to avoid taking over game controls.
+        const shortcutSection = document.createElement('section');
+        shortcutSection.style.cssText = 'border-top:1px solid #555;margin-top:16px;padding-top:10px';
+        const title = document.createElement('h3'); title.textContent = 'Squad alert shortcuts'; shortcutSection.appendChild(title);
+        const hint = document.createElement('p'); hint.textContent = 'Click a button and press a key. Use keys that do not conflict with game controls. Escape cancels.'; hint.style.fontSize = '12px'; shortcutSection.appendChild(hint);
+        const pending = Object.assign({}, readShortcuts()), buttons = {};
+        for (const [type, label] of [['sun','Meet at the sun'],['leader','Meet at the leader'],['help','I need help']]) {
+            const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0';
+            const text = document.createElement('span'); text.textContent = label;
+            const button = document.createElement('button'); button.type = 'button'; button.style.cssText = 'min-width:130px;padding:7px;cursor:pointer'; button.textContent = pending[type] || 'Not assigned';
+            button.addEventListener('click', () => { if (shortcutCapture && buttons[shortcutCapture]) buttons[shortcutCapture].textContent = pending[shortcutCapture] || 'Not assigned'; shortcutCapture = type; button.textContent = 'Press a key…'; button.focus(); });
+            buttons[type] = button; row.append(text,button); shortcutSection.appendChild(row);
+        }
+        overlay.addEventListener('keydown', (e) => {
+            if (!shortcutCapture) return;
+            e.preventDefault(); e.stopImmediatePropagation();
+            const type = shortcutCapture; shortcutCapture = null;
+            if (e.code === 'Escape') { buttons[type].textContent = pending[type] || 'Not assigned'; return; }
+            if (!e.code || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || /^(Enter|Space|Tab|F1)$/.test(e.code)) { buttons[type].textContent = pending[type] || 'Not assigned'; return; }
+            for (const other of alertTypes) if (other !== type && pending[other] === e.code) { delete pending[other]; buttons[other].textContent = 'Not assigned'; }
+            pending[type] = e.code; buttons[type].textContent = e.code;
+        }, true);
+        const resetShortcuts = document.createElement('button'); resetShortcuts.type='button'; resetShortcuts.textContent='Clear shortcuts'; resetShortcuts.addEventListener('click', () => { for (const type of alertTypes) { delete pending[type]; buttons[type].textContent = 'Not assigned'; } shortcutCapture = null; }); shortcutSection.appendChild(resetShortcuts);
+        win.insertBefore(shortcutSection, win.lastElementChild);
+        const saveButton = win.querySelector('#settings-save');
+        saveButton.addEventListener('click', () => { storageSet(SQUAD_SHORTCUTS_KEY, JSON.stringify(pending)); shortcutCapture = null; });
+        const closeShortcuts = () => { shortcutCapture = null; };
+        win.querySelector('#settings-close').addEventListener('click', closeShortcuts);
+        overlay.addEventListener('click', e => { if (e.target === overlay) closeShortcuts(); });
         overlay.appendChild(win);
         document.body.appendChild(overlay);
 
@@ -2802,18 +2876,47 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
     const allies = new Map();
     const roles = new Map();
+    const helpAlerts = new Map();
     let cv = null, ctx = null, H = null, coreRef = null;
     let hud = null, hudAt = 0, hooked = false, hookAt = 0, hookCore = null;
     let lastSend = 0, lastFrame = 0;
 
+    // Socket.IO preserves event order. Retain received samples for a small
+    // interpolation buffer; never predict positions beyond the latest sample.
+    const RADAR_BUFFER_MS = 180;
+    const RADAR_HISTORY_MS = 3000;
+    function samplePosition(samples, time, size) {
+        if (!samples.length) return null;
+        if (time <= samples[0].t) return { x: samples[0].x, y: samples[0].y };
+        const wrap = (v) => size > 0 ? v - size * Math.round(v / size) : v;
+        for (let i = 1; i < samples.length; i++) {
+            const a = samples[i - 1], b = samples[i];
+            if (time <= b.t) {
+                const span = b.t - a.t;
+                if (span <= 0) return { x: b.x, y: b.y };
+                const f = Math.max(0, Math.min(1, (time - a.t) / span));
+                return { x: a.x + wrap(b.x - a.x) * f, y: a.y + wrap(b.y - a.y) * f };
+            }
+        }
+        const last = samples[samples.length - 1];
+        return { x: last.x, y: last.y };
+    }
     const report = (id, d) => {
         if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y)) return;
         const now = Date.now();
-        const a = allies.get(id);
-        if (a) { a.name = d.name || a.name; a.gid = d.gid; a.px = a.tx; a.py = a.ty; a.prt = a.rt; a.tx = d.x; a.ty = d.y; a.rt = now; a.t = now; }
-        else allies.set(id, { name: d.name || "", gid: d.gid, x: d.x, y: d.y, tx: d.x, ty: d.y, px: d.x, py: d.y, rt: now, prt: now, vx: 0, vy: 0, t: now });
+        let a = allies.get(id);
+        if (!a) {
+            a = { name: d.name || '', gid: d.gid, x: d.x, y: d.y, vx: 0, vy: 0, t: now, samples: [] };
+            allies.set(id, a);
+        }
+        a.name = d.name || a.name; a.gid = d.gid; a.t = now;
+        const last = a.samples[a.samples.length - 1];
+        if (last && last.t === now) { last.x = d.x; last.y = d.y; }
+        else a.samples.push({ t: now, x: d.x, y: d.y });
+        while (a.samples.length > 2 && (a.samples.length > 60 || a.samples[1].t < now - RADAR_HISTORY_MS)) a.samples.shift();
     };
-    const drop = (id) => allies.delete(id);
+    const drop = (id) => { allies.delete(id); helpAlerts.delete(id); };
+    const help = (id) => { if (typeof id === 'string') helpAlerts.set(id, Date.now() + 12000); };
     const tag = (name, role) => { role ? roles.set(name, role) : roles.delete(name); };
 
     function resolveCore() {
@@ -2927,6 +3030,44 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         hookCore = core;
     }
 
+    // Hide the radar title and edge marks, keeping the actual map and points.
+    // Identify the HUD by its components rather than unrelated canvases.
+    let simpleRadarHud = null, simpleRadarCore = null, simpleRadarSearchAt = 0, simpleRadarTexture = null, simpleRadarVersion = -1;
+    function simplifyRadar(core, now) {
+        try {
+            if (simpleRadarCore !== core) { simpleRadarCore = core; simpleRadarHud = null; simpleRadarTexture = null; simpleRadarSearchAt = 0; simpleRadarVersion = -1; }
+            if ((!simpleRadarHud || !simpleRadarHud.background || !simpleRadarHud.I1O01) && now - simpleRadarSearchAt >= 1000) {
+                simpleRadarSearchAt = now;
+                const seen = new Set(); let found = null;
+                (function walk(o, depth) {
+                    if (!o || typeof o !== 'object' || depth > 10 || seen.has(o) || found || seen.size > 15000) return;
+                    seen.add(o);
+                    if (o.systemname && o.line && o.background && o.I1O01 && o.background.canvas2 && o.background.texture2) { found = o; return; }
+                    for (const k in o) { let v; try { v = o[k]; } catch (_) { continue; }
+                        if (v && typeof v === 'object' && !v.isVector3 && !v.isMatrix4 && !v.isBufferGeometry && !v.isMaterial && !ArrayBuffer.isView(v)) walk(v, depth + 1);
+                    }
+                })(core.display && core.display.screen, 0);
+                if (found) simpleRadarHud = found;
+            }
+            if (!simpleRadarHud) return;
+            for (const component of [simpleRadarHud.systemname, simpleRadarHud.line]) {
+                if (!component) continue;
+                const mesh = Object.values(component).find(v => v && v.isMesh && v.material && v.geometry);
+                if (mesh) mesh.visible = false;
+            }
+            const bg = simpleRadarHud.background, canvas = bg.canvas2, texture = bg.texture2;
+            if (!canvas || !texture || !canvas.width || !canvas.height) return;
+            if (simpleRadarTexture !== texture || simpleRadarVersion !== texture.version) {
+                const ctx = canvas.getContext('2d'); if (!ctx) return;
+                const edge = Math.ceil(canvas.width * 0.017);
+                ctx.save(); ctx.setTransform(1,0,0,1,0,0);
+                ctx.clearRect(0,0,canvas.width,edge); ctx.clearRect(0,canvas.height-edge,canvas.width,edge);
+                ctx.clearRect(0,0,edge,canvas.height); ctx.clearRect(canvas.width-edge,0,edge,canvas.height);
+                ctx.restore(); texture.needsUpdate = true; simpleRadarTexture = texture; simpleRadarVersion = texture.version;
+            }
+        } catch (_) {}
+    }
+
     function readSelf() {
         const core = resolveCore();
         if (!core) { coreRef = null; H = null; return null; }
@@ -2937,7 +3078,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const gid = H.status.id != null ? H.status.id : H.world && H.world.O1Ol1 && H.world.O1Ol1.status ? H.world.O1Ol1.status.id : undefined;
         return {
             core, x: H.status.x, y: H.status.y, halfW: halfH * cam.aspect, halfH, size: H.size, gid,
-            io: core.IO1I1 || H.size / 2 || 400,
+            io: H.size / 2,
             zoom: (core.mode && core.mode.radar_zoom) || 2
         };
     }
@@ -3078,22 +3219,21 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const S = self.size;
 
         try { installHook(self.core); } catch (e) {}
+        simplifyRadar(self.core, now);
 
         if (now - lastSend > SEND_MS && window.__sendAllyPos) {
             lastSend = now;
             window.__sendAllyPos({ x: self.x, y: self.y, gid: self.gid });
         }
 
-        const ease = Math.min(1, dt * SMOOTH);
-        const wrapS = (v) => (S ? v - S * Math.round(v / S) : v);
+        const wrapS = (v) => S > 0 ? v - S * Math.round(v / S) : v;
         for (const a of allies.values()) {
-            const dtr = (a.rt - a.prt) / 1000;
-            let vx = 0, vy = 0;
-            if (dtr > 0.01 && dtr < 1) { vx = wrapS(a.tx - a.px) / dtr; vy = wrapS(a.ty - a.py) / dtr; }
-            a.vx = vx; a.vy = vy;
-            const ahead = Math.min(EXTRAP, (now - a.rt) / 1000 + LAG);
-            a.x += wrapS(a.tx + vx * ahead - a.x) * ease;
-            a.y += wrapS(a.ty + vy * ahead - a.y) * ease;
+            const prevX = a.x, prevY = a.y;
+            const point = samplePosition(a.samples, now - RADAR_BUFFER_MS, S);
+            if (!point) continue;
+            a.x = point.x; a.y = point.y;
+            a.vx = dt > 0 ? wrapS(a.x - prevX) / dt : 0;
+            a.vy = dt > 0 ? wrapS(a.y - prevY) / dt : 0;
         }
 
         const w = cv.width, h = cv.height, cx = w / 2, cy = h / 2;
@@ -3117,15 +3257,15 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
         for (const [id, a] of allies) {
             if (now - a.t > TTL) { allies.delete(id); continue; }
-            const color = colorOf(a.name);
+            const until = helpAlerts.get(id) || 0;
+            if (until && now >= until) helpAlerts.delete(id);
+            const color = now < until ? '#ff4141' : colorOf(a.name);
 
             let dx = a.x - self.x, dy = a.y - self.y;
             if (S) { dx -= S * Math.round(dx / S); dy -= S * Math.round(dy / S); }
             const nx = dx / self.halfW, ny = -dy / self.halfH;
 
-            if (Math.abs(nx) <= 1 && Math.abs(ny) <= 1) {
-                dot(cx + nx * cx, cy + ny * cy, color, 5, a.name);
-            } else {
+            if (Math.abs(nx) > 1 || Math.abs(ny) > 1) {
                 const k = 1 / Math.max(Math.abs(nx), Math.abs(ny));
                 const ex = nx * k, ey = ny * k;
                 arrow(cx + ex * (cx - EDGE), cy + ey * (cy - EDGE), Math.atan2(ey, ex), color, a.name);
@@ -3135,25 +3275,9 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             if (hd && gr && mp) {
                 let anx, any;
                 const f = pkt && a.gid != null ? pkt[a.gid] : null;
-                // Keep one continuous position across native/relay source changes.
-                // Radar coordinates have steps of 1/128: suppress one-step
-                // oscillation around a stationary target instead of chasing it.
-                const targetX = f ? f[0] : a.x / self.io;
-                const targetY = f ? f[1] : a.y / self.io;
-                if (a.nativeGid !== a.gid || a.nativeX == null) {
-                    a.nativeX = targetX; a.nativeY = targetY; a.nativeGid = a.gid;
-                } else if (Number.isFinite(targetX) && Number.isFinite(targetY)) {
-                    const dx = wrap1(targetX - a.nativeX), dy = wrap1(targetY - a.nativeY);
-                    const distance = Math.hypot(dx, dy);
-                    const deadzone = 1.05 / 128;
-                    if (distance > deadzone) {
-                        const smoothing = 1 - Math.exp(-8 * dt);
-                        const step = Math.min((distance - deadzone) * smoothing, 0.9 * dt);
-                        a.nativeX = wrap1(a.nativeX + dx / distance * step);
-                        a.nativeY = wrap1(a.nativeY + dy / distance * step);
-                    }
-                }
-                anx = a.nativeX; any = a.nativeY;
+                // Use the same full-resolution relay position throughout;
+                // never jump between the quantized game radar and the relay.
+                anx = a.x / self.io; any = a.y / self.io;
                 let lx = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(anx - mp.x) * self.zoom));
                 let ly = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(any - mp.y) * self.zoom));
                 vv.set(lx, ly, 0).applyMatrix4(mw);
@@ -3186,7 +3310,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             maskPacketAgeLimitMs: TTL, nativePacketAgeMs: packetAgeMs, nativePacketPlayers: packet ? Object.keys(packet).length : 0,
             alliesMatchedToNativeRadar: nativeMatches, pageHidden: document.hidden };
     }
-    window.AllyRadar = { report, drop, tag, diagnostics };
+    window.AllyRadar = { report, drop, tag, help, diagnostics };
     requestAnimationFrame(tick);
 })();
 
