@@ -110,6 +110,49 @@ try {
 
 
 
+// Cosmetic styles are local to the client and shared only through the verified chat.
+window.__squadStyle = (() => {
+    const key = 'squadNameStyle1';
+    const defaults = { enabled: false, color1: '#00ff88', color2: '#66ccff', accent: '#00ff88', font: 'Arial', banner: 'none', image: '' };
+    const remote = new Map(), images = new Map();
+    function read() {
+        try { return Object.assign({}, defaults, JSON.parse(localStorage.getItem(key) || '{}')); }
+        catch (_) { return { ...defaults }; }
+    }
+    function save(value) {
+        localStorage.setItem(key, JSON.stringify(value));
+        window.dispatchEvent(new Event('squad-style-changed'));
+    }
+    function set(data) {
+        if (data && typeof data.id === 'string' && typeof data.name === 'string' && data.style && typeof data.style === 'object') remote.set(data.id, data);
+    }
+    function get(gid, name, own) {
+        if (own) return read();
+        if (!Number.isInteger(gid)) return null;
+        const matches = [...remote.values()].filter(d => d.gid === gid && d.name === name && d.style.enabled);
+        return matches.length === 1 ? matches[0].style : null;
+    }
+    function byName(name) {
+        const matches = [...remote.values()].filter(d => d.name === name && d.style.enabled);
+        return matches.length === 1 ? matches[0].style : null;
+    }
+    function getImage(source) {
+        if (!source) return null;
+        if (!images.has(source)) { const img = new Image(); img.src = source; images.set(source, img); }
+        const img = images.get(source);
+        return img.complete && img.naturalWidth ? img : null;
+    }
+    function applyElement(element, style) {
+        if (!element || !style || !style.enabled) return;
+        element.style.fontFamily = '"' + style.font + '", sans-serif';
+        element.style.backgroundImage = `linear-gradient(90deg, ${style.color1}, ${style.color2})`;
+        element.style.backgroundClip = 'text';
+        element.style.webkitBackgroundClip = 'text';
+        element.style.color = 'transparent';
+    }
+    return { read, save, set, get, byName, getImage, applyElement, drop: id => remote.delete(id), clear: () => remote.clear() };
+})();
+
 // =====================================================================
 // MODULE 1: Ship Presets + Player Capture
 // =====================================================================
@@ -203,8 +246,15 @@ try {
     const OWN = "\u2064\u200B\u2064";
     const DUP = "\u2062\u200B\u2062";
 
-    const stripMarks = text =>
-    text.split(MARK).join("").split(OWN).join("").split(DUP).join("");
+    // The two variation selectors are a local-only encoding of the game id.
+    const idMark = id => Number.isInteger(id) && id >= 0 && id <= 255 ? String.fromCharCode(0xfe00 + (id >> 4), 0xfe00 + (id & 15)) : '';
+    const idFromText = text => {
+        const i = text.indexOf(MARK);
+        if (i < 0) return null;
+        const a = text.charCodeAt(i + MARK.length) - 0xfe00, b = text.charCodeAt(i + MARK.length + 1) - 0xfe00;
+        return a >= 0 && a < 16 && b >= 0 && b < 16 ? a * 16 + b : null;
+    };
+    const stripMarks = text => text.replace(/\u2063\u200B\u2063[\uFE00-\uFE0F]{2}/g, '').split(MARK).join('').split(OWN).join('').split(DUP).join('');
 
     // On the scoreboard the rank precedes the name ("10. ")
     const RANK_PREFIX_RE = /^\d+\. $/;
@@ -685,7 +735,7 @@ try {
 
             if (!mark) return text;
 
-            d.player_name = mark + d.player_name;
+            d.player_name = mark + (mark === MARK ? idMark(Number(d.id)) : '') + d.player_name;
 
             return JSON.stringify(pkt);
         } catch (_) {
@@ -737,6 +787,7 @@ try {
     }
 
     const loggedTexts = new Set();
+    const boardHeaders = new Set(['Scoreboard','Scores','Marcador','スコアボード','Rangliste','Placar','Лидеры','Ponttábla','Tabellone','Rezultati ','Puan Tablosu','Tabulka skóre','Tabulka hodnotenia','Papan skor','Scorepaneel','لوحة النتيجة','Bảng điểm','Tabela wyników','לוח נקודות','Poängtavla','Tablou de scor','得分榜','排行榜','Classifica','Xal Cədvəli','กระดานคะแนน','순위','صفحه امتیاز','Πίνακας αποτελεσμάτων']);
 
     function debugLogText(text) {
         if (loggedTexts.has(text) || loggedTexts.size >= 300) return;
@@ -794,6 +845,45 @@ try {
                 glow = cfg.glowSelfSize;
             }
 
+            if (boardHeaders.has(out)) window.__squadBoardCanvas = this.canvas;
+            const own = text.includes(OWN) || (!text.includes(DUP) && isOwnName(text));
+            const rank = out.match(/^(\d+\.\s)(.*)$/);
+            const name = rank ? rank[2] : out;
+            const style = (text.includes(MARK) || own) ? window.__squadStyle.get(idFromText(text), name, own) : null;
+            if (style && style.enabled) {
+                this.save();
+                try {
+                    const x = Number(rest[0]) || 0, y = Number(rest[1]) || 0;
+                    const px = (this.font.match(/[\d.]+px/) || ['14px'])[0];
+                    if (rank && this.canvas === window.__squadBoardCanvas && style.banner !== 'none') {
+                        const scale = this.getTransform ? Math.abs(this.getTransform().a) || 1 : 1;
+                        const left = 2, width = Math.max(1, this.canvas.width / scale - 4), height = parseFloat(px) * 1.5, top = y - parseFloat(px) * 0.95;
+                        this.globalAlpha = 0.65;
+                        const image = style.banner === 'image' && window.__squadStyle.getImage(style.image);
+                        if (image) this.drawImage(image, left, top, width, height);
+                        else if (style.banner !== 'image') {
+                            const gradient = this.createLinearGradient(left, top, left + width, top);
+                            gradient.addColorStop(0, style.accent);
+                            gradient.addColorStop(1, style.banner === 'split' ? style.color2 : 'rgba(0,0,0,0)');
+                            this.fillStyle = gradient;
+                            if (style.banner === 'chevron') {
+                                this.beginPath(); this.moveTo(left + height * 0.5, top); this.lineTo(left + width, top);
+                                this.lineTo(left + width - height * 0.5, top + height); this.lineTo(left, top + height); this.closePath(); this.fill();
+                            } else this.fillRect(left, top, width, height);
+                            if (style.banner === 'neon' || style.banner === 'plate') { this.strokeStyle = style.accent; this.lineWidth = style.banner === 'neon' ? 2 : 1; this.strokeRect(left, top, width, height); }
+                            if (style.banner === 'scan') { this.fillStyle = style.color2; this.globalAlpha = 0.3; for (let row = top + 2; row < top + height; row += 4) this.fillRect(left, row, width, 1); }
+                        }
+                        this.globalAlpha = 1;
+                    }
+                    this.font = 'bold ' + px + ' "' + style.font + '", sans-serif';
+                    const width = this.measureText(out).width;
+                    const gradient = this.createLinearGradient(x, y, x + Math.max(width, 1), y);
+                    gradient.addColorStop(0, style.color1); gradient.addColorStop(1, style.color2);
+                    this.fillStyle = gradient;
+                    this.shadowColor = style.color1; this.shadowBlur = glow;
+                    return origFill.call(this, out, ...rest);
+                } finally { this.restore(); }
+            }
             if (color === null) {
                 return origFill.call(this, out, ...rest);
             }
@@ -835,8 +925,18 @@ try {
             return original.call(this, text, ...rest);
         };
 
-        proto.strokeText = cleaned(origStroke);
-        proto.measureText = cleaned(origMeasure);
+        const withStyleFont = original => function (text, ...rest) {
+            if (typeof text !== 'string') return original.call(this, text, ...rest);
+            const out = stripMarks(text), rank = out.match(/^(\d+\.\s)(.*)$/);
+            const own = text.includes(OWN) || (!text.includes(DUP) && isOwnName(text));
+            const style = (text.includes(MARK) || own) && window.__squadStyle.get(idFromText(text), rank ? rank[2] : out, own);
+            if (!style || !style.enabled) return original.call(this, out, ...rest);
+            const font = this.font, px = (font.match(/[\d.]+px/) || ['14px'])[0];
+            try { this.font = 'bold ' + px + ' "' + style.font + '", sans-serif'; return original.call(this, out, ...rest); }
+            finally { this.font = font; }
+        };
+        proto.strokeText = withStyleFont(origStroke);
+        proto.measureText = withStyleFont(origMeasure);
 
         Object.defineProperty(proto, "__sbColorHook", { value: true });
 
@@ -868,6 +968,8 @@ try {
             if (!d || typeof d.player_name !== "string") return data;
 
             myJoinName = d.player_name;
+            window.__squadGameName = myJoinName;
+            window.dispatchEvent(new Event('squad-name-changed'));
             markerAttached = false;
 
             let modified = false;
@@ -1705,6 +1807,7 @@ try {
 
             name.title += isSelf ? " (you)" : " (uses the script)";
         }
+        if (player.usesScript) window.__squadStyle.applyElement(name, window.__squadStyle.get(Number(player.id), player.name, markerAttached && player.name === myJoinName));
 
         const top = el(
             "div",
@@ -2037,6 +2140,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         nameEl.style.color = HEX_COLOR.test(nameColor) ? nameColor : '#ffffff';
         nameEl.style.fontWeight = state.settings && state.settings.nameBold ? 'bold' : 'normal';
         nameEl.textContent = String(sender).slice(0, 24) + ':';
+        window.__squadStyle.applyElement(nameEl, sender === getUsername() ? window.__squadStyle.read() : window.__squadStyle.byName(sender));
 
         const textEl = document.createElement('span');
         textEl.style.color = '#ffffff';
@@ -2084,7 +2188,9 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         let el = document.getElementById('squad-alert-banner');
         if (!el) { el = document.createElement('div'); el.id = 'squad-alert-banner'; el.style.cssText = 'position:fixed;top:6%;left:50%;transform:translateX(-50%);z-index:10002;pointer-events:none;max-width:80vw;text-align:center;padding:12px 24px;border-radius:10px;background:rgba(5,12,18,.86);border:2px solid #35f6c1;color:white;font:bold 22px Arial,sans-serif;text-shadow:0 2px 5px black;box-shadow:0 0 18px rgba(0,0,0,.5)'; document.body.appendChild(el); }
         el.style.borderColor = data.type === 'help' ? '#ff4a4a' : '#35f6c1';
-        el.textContent = data.username.slice(0,24) + ': ' + data.message.slice(0,120);
+        const sender = document.createElement('span'); sender.textContent = data.username.slice(0,24);
+        window.__squadStyle.applyElement(sender, window.__squadStyle.byName(data.username));
+        el.replaceChildren(sender, document.createTextNode(': ' + data.message.slice(0,120)));
         el.style.display = 'block';
         clearTimeout(alertBannerTimer); alertBannerTimer = setTimeout(() => { el.style.display = 'none'; }, 6000);
     }
@@ -2099,9 +2205,21 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         });
         state.socket = socket;
 
+        let styleTimer = null;
+        const sendStyle = () => {
+            clearTimeout(styleTimer);
+            styleTimer = setTimeout(() => {
+                if (state.verified && socket.connected) socket.emit('nameStyle', {name: window.__squadGameName || getUsername(), style: window.__squadStyle.read()});
+            }, 750);
+        };
+        window.addEventListener('squad-style-changed', sendStyle);
+        window.addEventListener('squad-name-changed', sendStyle);
+        socket.on('nameStyles', items => { if (Array.isArray(items)) items.forEach(window.__squadStyle.set); });
+        socket.on('nameStyle', window.__squadStyle.set);
+
         socket.on('squadAlert', (d) => { if (state.verified) showSquadAlert(d); });
         socket.on('allyPos', (d) => window.AllyRadar && AllyRadar.report(d.id, d));
-        socket.on('allyGone', (d) => window.AllyRadar && AllyRadar.drop(d.id));
+        socket.on('allyGone', (d) => { if (d && d.id) window.__squadStyle.drop(d.id); if (d && window.AllyRadar) AllyRadar.drop(d.id); });
         window.__sendAllyPos = (p) => { if (state.verified && socket.connected) socket.emit('allyPos', p); };
 
         socket.on('connect', () => {
@@ -2118,6 +2236,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
 
         socket.on('verifySuccess', () => {
             state.verified = true;
+            sendStyle();
             if (state.pendingCode) {
                 saveCode(state.pendingCode);
                 state.pendingCode = null;
@@ -2172,6 +2291,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         socket.on('disconnect', (reason) => {
             state.connected = false;
             state.verified = false;
+            window.__squadStyle.clear();
             updateConnectionStatus(false);
             if (reason !== 'io client disconnect') {
                 addSystemMessage('Connection lost. Reconnecting...');
@@ -2657,6 +2777,50 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             '<button id="settings-close" style="flex:1;padding:10px;background:#666;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">✖ Close</button>' +
             '</div>';
 
+        // Shared name appearance; disabled until explicitly enabled by the player.
+        const cosmetic = document.createElement('section');
+        cosmetic.style.cssText = 'border-top:1px solid #555;margin-top:16px;padding-top:10px';
+        cosmetic.innerHTML = '<h3>Name style</h3><p>Shared with verified client users. Banners appear on the leaderboard.</p>' +
+            '<label><input type="checkbox" id="style-enabled"> Enable my style</label>' +
+            '<p>Text colours <input type="color" id="style-color1"> <input type="color" id="style-color2"></p>' +
+            '<p>Font <select id="style-font"><option>Arial</option><option>Georgia</option><option>Verdana</option><option>Courier New</option><option>Trebuchet MS</option><option>Impact</option></select></p>' +
+            '<p>Banner <select id="style-banner"><option value="none">None</option><option value="plate">Plate</option><option value="sweep">Sweep</option><option value="neon">Neon</option><option value="chevron">Chevron</option><option value="split">Split</option><option value="scan">Scan</option><option value="image">Picture</option></select> <input type="color" id="style-accent"></p>' +
+            '<p><label>Banner picture <input type="file" id="style-image" accept="image/png,image/jpeg,image/webp"></label></p>' +
+            '<p id="style-preview" style="font-size:18px;font-weight:bold">Your name preview</p><p id="style-image-status"></p>';
+        const styleInput = id => cosmetic.querySelector('#style-' + id);
+        const styleDraft = window.__squadStyle.read();
+        styleInput('enabled').checked = styleDraft.enabled;
+        for (const field of ['color1','color2','accent','font','banner']) styleInput(field).value = styleDraft[field];
+        let imagePending = false;
+        const previewStyle = () => {
+            const current = {enabled:true, color1:styleInput('color1').value, color2:styleInput('color2').value, font:styleInput('font').value};
+            const preview = styleInput('preview'); preview.textContent = window.__squadGameName || getUsername();
+            window.__squadStyle.applyElement(preview, current);
+        };
+        cosmetic.addEventListener('input', previewStyle); previewStyle();
+        styleInput('image').addEventListener('change', () => {
+            const file = styleInput('image').files[0];
+            if (!file) return;
+            if (file.size > 5 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) { styleInput('image-status').textContent = 'Choose a PNG, JPEG or WebP under 5 MB.'; return; }
+            imagePending = true; styleInput('image-status').textContent = 'Preparing image…';
+            const url = URL.createObjectURL(file), img = new Image();
+            img.onload = () => {
+                try {
+                    const canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 32;
+                    const c = canvas.getContext('2d'), scale = Math.max(128 / img.width, 32 / img.height);
+                    c.drawImage(img, (128 - img.width * scale) / 2, (32 - img.height * scale) / 2, img.width * scale, img.height * scale);
+                    let data = canvas.toDataURL('image/jpeg', 0.65);
+                    if (data.length > 6500) data = canvas.toDataURL('image/jpeg', 0.3);
+                    if (data.length > 6500) throw new Error('Image is still too large');
+                    styleDraft.image = data; styleInput('banner').value = 'image'; styleInput('image-status').textContent = 'Picture ready.';
+                } catch (_) { styleInput('image-status').textContent = 'Could not prepare this picture.'; }
+                imagePending = false; URL.revokeObjectURL(url);
+            };
+            img.onerror = () => { imagePending = false; URL.revokeObjectURL(url); styleInput('image-status').textContent = 'Could not load this picture.'; };
+            img.src = url;
+        });
+        win.insertBefore(cosmetic, win.lastElementChild);
+
         // Alert shortcuts are unassigned by default to avoid taking over game controls.
         const shortcutSection = document.createElement('section');
         shortcutSection.style.cssText = 'border-top:1px solid #555;margin-top:16px;padding-top:10px';
@@ -2683,6 +2847,13 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         win.insertBefore(shortcutSection, win.lastElementChild);
         const saveButton = win.querySelector('#settings-save');
         saveButton.addEventListener('click', () => { storageSet(SQUAD_SHORTCUTS_KEY, JSON.stringify(pending)); shortcutCapture = null; });
+        saveButton.addEventListener('click', () => {
+            if (imagePending) return;
+            styleDraft.enabled = styleInput('enabled').checked;
+            for (const field of ['color1','color2','accent','font','banner']) styleDraft[field] = styleInput(field).value;
+            if (styleDraft.banner === 'image' && !styleDraft.image) styleDraft.banner = 'none';
+            window.__squadStyle.save(styleDraft);
+        });
         const closeShortcuts = () => { shortcutCapture = null; };
         win.querySelector('#settings-close').addEventListener('click', closeShortcuts);
         overlay.addEventListener('click', e => { if (e.target === overlay) closeShortcuts(); });
@@ -3101,7 +3272,14 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         ctx.lineWidth = 3;
         ctx.strokeStyle = "rgba(0,0,0,.8)";
         ctx.strokeText(str, x, y);
-        ctx.fillStyle = color;
+        const nameStyle = window.__squadStyle.byName(str);
+        if (nameStyle && nameStyle.enabled) {
+            ctx.font = 'bold 11px "' + nameStyle.font + '", sans-serif';
+            const width = ctx.measureText(str).width;
+            const gradient = ctx.createLinearGradient(x - width / 2, y, x + width / 2 || x + 1, y);
+            gradient.addColorStop(0, nameStyle.color1); gradient.addColorStop(1, nameStyle.color2);
+            ctx.fillStyle = gradient;
+        } else ctx.fillStyle = color;
         ctx.fillText(str, x, y);
     }
     function dot(x, y, color, r, label) {
