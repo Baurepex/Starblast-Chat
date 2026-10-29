@@ -480,6 +480,16 @@
         "shipColor": "48",
         "lastNickname": "F R I V"
       }
+    },
+    {
+      "name": "ECP - AHLATICI 2000",
+      "preset": {
+        "badge": "star",
+        "finish": "alloy",
+        "laser": "3",
+        "shipColor": "12",
+        "lastNickname": "AHLATICI 2000"
+      }
     }
   ]
 }
