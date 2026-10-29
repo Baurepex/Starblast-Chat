@@ -470,6 +470,16 @@
         "shipColor": "192",
         "lastNickname": "ECP Test"
       }
+    },
+    {
+      "name": "ECP - F R I V (2)",
+      "preset": {
+        "badge": "dt-astro-v1",
+        "finish": "dtp1_42_teal",
+        "laser": "0",
+        "shipColor": "48",
+        "lastNickname": "F R I V"
+      }
     }
   ]
 }
