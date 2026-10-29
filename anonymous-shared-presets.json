@@ -490,6 +490,16 @@
         "shipColor": "12",
         "lastNickname": "AHLATICI 2000"
       }
+    },
+    {
+      "name": "ECP - ROMEOOsubbbbbbbb",
+      "preset": {
+        "badge": "star",
+        "finish": "carbon",
+        "laser": "1",
+        "shipColor": "60",
+        "lastNickname": "ROMEOOsubbbbbbbb"
+      }
     }
   ]
 }
