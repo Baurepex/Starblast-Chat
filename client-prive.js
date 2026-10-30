@@ -1980,7 +1980,73 @@ window.__squadStyle = (() => {
             `WebSockets: ${websocketCount} | ` +
             `Player packets: ${playerPacketCount}`;
     }
+    // =========================================================
+    // SURVIVAL TIMER (on the ANONYMOUS button)
+    // =========================================================
 
+    (function survivalTimerOnButton() {
+        const SURVIVAL_START_MS = 30 * 60 * 1000;
+        let game = null;
+
+        function findSurvivalInfo() {
+            const s = window.module && window.module.exports && window.module.exports.settings;
+            if (!s) return null;
+            for (const k in s) {
+                const c = s[k];
+                if (c && c.mode && c.mode.id === "survival" && c.mode.game_info &&
+                    Number.isFinite(c.mode.game_info.servertime)) return c.mode.game_info;
+            }
+            return null;
+        }
+
+        function formatTime(ms) {
+            const t = Math.max(0, Math.floor(ms / 1000));
+            return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+        }
+
+        function update() {
+            const btn = document.querySelector("#sb-presets-root .sbp-toggle");
+            if (!btn) return;
+
+            const info = findSurvivalInfo();
+
+            if (!info) {
+                game = null;
+                if (btn.textContent !== "ANONYMOUS") btn.textContent = "ANONYMOUS";
+                btn.style.color = "";
+                btn.style.borderColor = "";
+                btn.style.textShadow = "";
+                btn.style.minWidth = "";
+                return;
+            }
+
+            const id = info.id || info.servertime;
+            if (!game || game.id !== id) {
+                game = { id: id, joinStamp: Date.now(), joinServer: info.servertime };
+            }
+
+            const serverNow = game.joinServer + (Date.now() - game.joinStamp);
+            const diff = SURVIVAL_START_MS - serverNow;
+            const text = formatTime(Math.abs(diff));
+
+            if (btn.textContent !== text) btn.textContent = text;
+            btn.style.minWidth = "74px";
+
+                        if (diff > 0) {
+                // Countdown bis Survival startet: helles Mintgrün
+                btn.style.color = "#d9fff3";
+                btn.style.borderColor = "rgba(99,216,174,.35)";
+                btn.style.textShadow = "";
+            } else {
+                // Survival läuft: kräftiges Grün mit leichtem Glow
+                btn.style.color = "#1fd39b";
+                btn.style.borderColor = "rgba(31,211,155,.7)";
+                btn.style.textShadow = "0 0 6px rgba(31,211,155,.55)";
+            }
+        }
+
+        setInterval(update, 250);
+    })();
     // =========================================================
     // START
     // =========================================================
@@ -4352,4 +4418,3 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 })();
 
 })();
-
