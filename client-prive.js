@@ -2059,6 +2059,29 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
             .social i, .mobile-social i, .mobile-tools i {background:#0c2423!important;color:#bfffe8!important;border:1px solid rgba(103,226,190,.35)!important;border-radius:8px!important;}
             .modal {background:rgba(6,17,20,.97)!important;color:#d9fff1!important;border:1px solid rgba(103,226,190,.4)!important;border-radius:10px!important;box-shadow:0 15px 40px rgba(0,0,0,.55)!important;}
             .modal .header {background:linear-gradient(100deg,#123f39,#0a2024)!important;border-bottom:1px solid rgba(103,226,190,.35)!important;color:#e8fff6!important;}
+            .modal .modaltitle {color:#d9fff1!important;letter-spacing:.06em!important;}
+            .modal .close-modal {color:#9dffe0!important;opacity:.85!important;transition:color .15s,transform .15s!important;}
+            .modal .close-modal:hover {color:#ff6b6b!important;transform:scale(1.15)!important;opacity:1!important;}
+            .modal .modalbody {color:#d9fff1!important;}
+            .modal a {color:#6ff0c6!important;}
+            .modal .switch input:checked + .slider {background:linear-gradient(120deg,#148a70,#1fd39b)!important;}
+            .modal .switch .slider:before {background:#eafff8!important;}
+            .modal select, .modal input[type=text], .modal input[type=number] {background:#0e2422!important;color:#e9fff8!important;border:1px solid rgba(103,226,190,.4)!important;border-radius:6px!important;}
+            .modal input[type=range] {accent-color:#1fd39b!important;}
+            .modal input[type=range]::-webkit-slider-runnable-track {background:linear-gradient(90deg,#126a57,#1fd39b)!important;border-radius:4px!important;}
+            .modal input[type=range]::-webkit-slider-thumb {background:#eafff8!important;border:2px solid #1fd39b!important;box-shadow:0 0 4px rgba(31,211,155,.6)!important;}
+            .modal input[type=range]::-moz-range-track {background:#1fd39b!important;}
+            .modal input[type=range]::-moz-range-thumb {background:#eafff8!important;border:2px solid #1fd39b!important;}
+            .modal input[type=checkbox], .modal input[type=radio] {accent-color:#1fd39b!important;}
+            .modal .gmodes span, .modal .region {border-color:rgba(103,226,190,.35)!important;}
+            #prevMode, #nextMode {color:#9dffe0!important;transition:color .15s,transform .15s!important;}
+            #prevMode:hover, #nextMode:hover {color:#eafff8!important;transform:scale(1.2)!important;}
+            .bottom-left, .bottom-left a {color:#8eb5a9!important;}
+            ::selection {background:rgba(31,211,155,.35)!important;color:#eafff8!important;}
+            ::-webkit-scrollbar {width:10px!important;height:10px!important;}
+            ::-webkit-scrollbar-track {background:rgba(5,15,18,.6)!important;}
+            ::-webkit-scrollbar-thumb {background:rgba(103,226,190,.4)!important;border-radius:5px!important;}
+            ::-webkit-scrollbar-thumb:hover {background:rgba(103,226,190,.65)!important;}
         `;
         (document.head || document.documentElement).appendChild(style);
     }
@@ -2964,7 +2987,20 @@ CanvasRenderingContext2D.prototype.fill = function(...args) {
             '.connection-disconnected{animation:chatDisconnectPulse 1s ease-in-out infinite;}',
             '@keyframes chatDisconnectPulse{0%,100%{box-shadow:0 0 0 0 rgba(255,0,0,0.7);}50%{box-shadow:0 0 0 4px rgba(255,0,0,0);}}',
             '.chat-message-fadein{animation:chatFadeIn 0.5s ease-in-out;}',
-            '@keyframes chatFadeIn{0%{opacity:0;transform:translateY(10px);}100%{opacity:1;transform:translateY(0);}}'
+            '@keyframes chatFadeIn{0%{opacity:0;transform:translateY(10px);}100%{opacity:1;transform:translateY(0);}}',
+            '#chat-settings-window{accent-color:#00ff88;}',
+            '#chat-settings-window h3{color:#9dffe0;font-size:15px;margin:0 0 8px;letter-spacing:.04em;}',
+            '#chat-settings-window p{color:#bfe9dd;font-size:13px;margin:8px 0;}',
+            '#chat-settings-window label{color:#dff8f1;}',
+            '#chat-settings-window select{background:#152424;color:#e9fff8;border:1px solid rgba(103,226,190,.45);border-radius:5px;padding:5px 6px;font-size:13px;}',
+            '#chat-settings-window input[type=color]{width:38px;height:26px;padding:0;border:1px solid rgba(103,226,190,.45);border-radius:5px;background:#152424;cursor:pointer;vertical-align:middle;}',
+            '#chat-settings-window input[type=range]{vertical-align:middle;}',
+            '#chat-settings-window input[type=file]{color:#bfe9dd;font-size:12px;max-width:100%;}',
+            '#chat-settings-window section button{background:#152424;color:#e9fff8;border:1px solid rgba(103,226,190,.45);border-radius:6px;}',
+            '#chat-settings-window section button:hover{border-color:#a3ffe2;filter:brightness(1.15);}',
+            '#chat-settings-window ::-webkit-scrollbar{width:8px;}',
+            '#chat-settings-window ::-webkit-scrollbar-thumb{background:rgba(103,226,190,.4);border-radius:4px;}',
+            '#chat-settings-window ::-webkit-scrollbar-track{background:transparent;}'
         ].join('\n');
         document.head.appendChild(style);
 
@@ -3204,6 +3240,19 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         box.style.bottom = 'auto';
     }
 
+    // Keep a moved/resized chatbox inside the window when it shrinks.
+    function clampChatboxToViewport() {
+        const box = $('survival-chatbox');
+        if (!box || !box.style.left || box.style.left === 'auto') return; // default (bottom-right) stays anchored
+        const width = clamp(box.offsetWidth, 200, window.innerWidth);
+        const height = clamp(box.offsetHeight, 100, window.innerHeight);
+        box.style.width = width + 'px';
+        box.style.height = height + 'px';
+        box.style.left = clamp(parseFloat(box.style.left) || 0, 0, Math.max(0, window.innerWidth - width)) + 'px';
+        box.style.top = clamp(parseFloat(box.style.top) || 0, 0, Math.max(0, window.innerHeight - height)) + 'px';
+    }
+    if (!window.__anonChatboxClamp) { window.__anonChatboxClamp = true; addEventListener('resize', clampChatboxToViewport); }
+
     function resizeOverlayVisible() {
         const o = $('chat-resize-overlay');
         return !!o && o.style.display === 'block';
@@ -3234,8 +3283,10 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         });
         document.addEventListener('mousemove', (e) => {
             if (!dragging) return;
-            overlay.style.left = (e.clientX - offsetX) + 'px';
-            overlay.style.top = (e.clientY - offsetY) + 'px';
+            const maxLeft = Math.max(0, window.innerWidth - overlay.offsetWidth);
+            const maxTop = Math.max(0, window.innerHeight - overlay.offsetHeight);
+            overlay.style.left = clamp(e.clientX - offsetX, 0, maxLeft) + 'px';
+            overlay.style.top = clamp(e.clientY - offsetY, 0, maxTop) + 'px';
         });
         document.addEventListener('mouseup', () => { dragging = false; });
         return overlay;
@@ -3505,6 +3556,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
     // ===================== START / STOP =====================
     function startChat() {
+        if (window.__anonWallpaper) window.__anonWallpaper.hide();
         removeChatbox();
         state.settings = loadSettings();
         createChatbox();
@@ -3518,6 +3570,59 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
     function stopChat() {
         removeChatbox();
         disconnectFromServer();
+    }
+
+    // Falling-code backdrop for the welcome menu (client theme). Sits above the game's
+    // 3D menu scene (z-index 1) but under the menu UI (#overlay z-index 2); never over gameplay.
+    function initWallpaper() {
+        if (window.__anonWallpaper) return;
+        const canvas = document.createElement('canvas');
+        canvas.id = 'anon-wallpaper';
+        canvas.style.cssText = 'position:fixed;inset:0;z-index:1;pointer-events:none;display:none';
+        (document.body || document.documentElement).appendChild(canvas);
+        const g = canvas.getContext('2d');
+        const GLYPHS = 'アカサタナハマヤラワ0123456789ｱｶｻﾀﾅﾊﾏ<>{}[]/\\=+*#';
+        let cols = [], fontSize = 16, vw = 0, vh = 0, visible = false, raf = 0, last = 0;
+        function layout() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            vw = innerWidth; vh = innerHeight;
+            canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
+            g.setTransform(dpr, 0, 0, dpr, 0, 0);
+            fontSize = Math.max(12, Math.round(vw / 90));
+            cols = new Array(Math.ceil(vw / fontSize)).fill(0).map(() => Math.random() * -vh);
+            g.fillStyle = '#030806'; g.fillRect(0, 0, vw, vh);
+        }
+        function frame(t) {
+            raf = requestAnimationFrame(frame);
+            if (document.hidden || t - last < 45) return;
+            last = t;
+            g.fillStyle = 'rgba(3,8,6,0.17)';
+            g.fillRect(0, 0, vw, vh);
+            g.font = fontSize + "px 'Courier New',monospace";
+            g.textAlign = 'center';
+            for (let i = 0; i < cols.length; i++) {
+                const x = i * fontSize + fontSize / 2, y = cols[i];
+                g.fillStyle = '#d6fff1';
+                g.fillText(GLYPHS[(Math.random() * GLYPHS.length) | 0], x, y);
+                g.fillStyle = 'rgba(0,255,136,0.5)';
+                g.fillText(GLYPHS[(Math.random() * GLYPHS.length) | 0], x, y - fontSize);
+                cols[i] = y > vh + Math.random() * 400 ? 0 : y + fontSize;
+            }
+        }
+        function show() { if (visible) return; visible = true; canvas.style.display = 'block'; layout(); if (!raf) raf = requestAnimationFrame(frame); }
+        function hide() { if (!visible) return; visible = false; canvas.style.display = 'none'; if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+        // The welcome menu form is only on screen in the menu (hidden during gameplay),
+        // so its visibility is the reliable gate: the wallpaper never covers a live game.
+        function inMenu() {
+            const c = document.getElementById('content');
+            if (!c) return false;
+            const r = c.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && getComputedStyle(c).visibility !== 'hidden';
+        }
+        addEventListener('resize', () => { if (visible) layout(); });
+        setInterval(() => { inMenu() ? show() : hide(); }, 400);
+        if (inMenu()) show();
+        window.__anonWallpaper = { show, hide };
     }
 
     // "Survival/Team Chat" entry in the Starblast menu
@@ -3555,6 +3660,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
     function initSurvivalChat() {
         injectMenuSetting();
+        try { initWallpaper(); } catch (e) {}
 
         let waitAttempts = 0;
         const MAX_WAIT_ATTEMPTS = 90;   // wait ~3 minutes for Starblast to initialize
@@ -3877,7 +3983,15 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         resize();
         addEventListener("resize", resize);
     }
-    function resize() { if (cv) { cv.width = innerWidth; cv.height = innerHeight; } }
+    function resize() {
+        if (!cv) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        cv.width = Math.round(innerWidth * dpr);
+        cv.height = Math.round(innerHeight * dpr);
+        cv.style.width = innerWidth + "px";
+        cv.style.height = innerHeight + "px";
+        if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
 
     const colorOf = (name) => COLORS[roles.get(name)] || COLORS.ally;
 
@@ -4000,7 +4114,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         requestAnimationFrame(tick);
         if (!document.body) return;
         ensureCanvas();
-        ctx.clearRect(0, 0, cv.width, cv.height);
+        ctx.clearRect(0, 0, innerWidth, innerHeight);
 
         const now = Date.now();
         const dt = lastFrame ? Math.min(0.1, (now - lastFrame) / 1000) : 0.016;
@@ -4028,7 +4142,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             a.vy = dt > 0 ? wrapS(a.y - prevY) / dt : 0;
         }
 
-        const w = cv.width, h = cv.height, cx = w / 2, cy = h / 2;
+        const w = innerWidth, h = innerHeight, cx = w / 2, cy = h / 2;
 
         // the game's minimap: project exactly like the native radar
         const hd = findHud(self.core);
