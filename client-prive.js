@@ -3635,7 +3635,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
     const helpAlerts = new Map();
     let cv = null, ctx = null, H = null, coreRef = null;
     let hud = null, hudAt = 0, hooked = false, hookAt = 0, hookCore = null;
-    let lastSend = 0, lastFrame = 0;
+    let lastSend = 0, lastFrame = 0, lastPktSeen = 0, nativeGaps = [];
 
     // Socket.IO preserves event order. Retain received samples for a small
     // interpolation buffer; never predict positions beyond the latest sample.
@@ -3656,6 +3656,18 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         }
         const last = samples[samples.length - 1];
         return { x: last.x, y: last.y };
+    }
+    // native radar position: interpolate between samples; if the next packet is late,
+    // glide at the last velocity (capped) instead of freezing then jumping.
+    const EXTRAP_CAP = 220;
+    function nativeAt(samples, time) {
+        const n = samples.length, last = samples[n - 1];
+        if (time <= last.t) return samplePosition(samples, time, 2);
+        const prev = samples[n - 2], dt = last.t - prev.t;
+        if (dt <= 0) return { x: last.x, y: last.y };
+        const over = Math.min(time - last.t, EXTRAP_CAP);
+        const wrap = (v) => v - 2 * Math.round(v / 2);
+        return { x: last.x + wrap(last.x - prev.x) / dt * over, y: last.y + wrap(last.y - prev.y) / dt * over };
     }
     const report = (id, d) => {
         if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y)) return;
@@ -3851,7 +3863,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         if (Number.isInteger(gid) && gid >= 0 && gid <= 255) window.__squadOwnGid = gid;
         return {
             core, x: H.status.x, y: H.status.y, halfW: halfH * cam.aspect, halfH, size: H.size, gid,
-            io: H.size / 2,
+            io: core.IO1I1 || H.size / 2,
             zoom: (core.mode && core.mode.radar_zoom) || 2
         };
     }
@@ -4030,6 +4042,20 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             if (gcv) gr = gcv.getBoundingClientRect();
         }
         const pkt = (window.__radarPkt && now - window.__radarPktT < 2000) ? window.__radarPkt : null;
+        const pktT = window.__radarPktT || 0;
+        if (pkt && pktT !== lastPktSeen) {
+            if (lastPktSeen) { const gap = pktT - lastPktSeen; if (gap > 0 && gap < 2000) { nativeGaps.push(gap); if (nativeGaps.length > 8) nativeGaps.shift(); } }
+            lastPktSeen = pktT;
+            for (const a of allies.values()) {
+                if (a.gid == null) continue;
+                const f = pkt[a.gid]; if (!f) continue;
+                if (!a.nsamples) a.nsamples = [];
+                const l = a.nsamples[a.nsamples.length - 1];
+                if (!l || l.t !== pktT) a.nsamples.push({ t: pktT, x: f[0], y: f[1] });
+                while (a.nsamples.length > 2 && a.nsamples[1].t < now - RADAR_HISTORY_MS) a.nsamples.shift();
+            }
+        }
+        const nativeBuf = Math.max(80, Math.min(600, (nativeGaps.length ? Math.max.apply(null, nativeGaps) : 150) * 1.15));
         // The game's radar updates may arrive less often than twice a second.
         // Mask only while the old coordinates still match a unique live buffer point.
         const maskPkt = window.__radarPkt && now - window.__radarPktT < TTL ? window.__radarPkt : null;
@@ -4051,13 +4077,17 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
                 arrow(cx + ex * (cx - EDGE), cy + ey * (cy - EDGE), Math.atan2(ey, ex), color, a.name, id);
             }
 
-            // Minimap: prefer native coordinates and smoothly transition to relay when needed.
+            // Minimap: follow the fresh native radar position (zero network delay),
+            // smoothed by interpolating its samples so the marker never freezes then jumps.
             if (hd && gr && mp) {
                 let anx, any;
-                const f = pkt && a.gid != null ? pkt[a.gid] : null;
-                // Use the same full-resolution relay position throughout;
-                // never jump between the quantized game radar and the relay.
-                anx = a.x / self.io; any = a.y / self.io;
+                const ns = a.nsamples;
+                if (ns && ns.length >= 2 && now - ns[ns.length - 1].t < 1200) {
+                    const np = nativeAt(ns, now - nativeBuf);
+                    anx = np.x; any = np.y;
+                } else {
+                    anx = a.x / self.io; any = a.y / self.io;
+                }
                 let lx = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(anx - mp.x) * self.zoom));
                 let ly = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(any - mp.y) * self.zoom));
                 vv.set(lx, ly, 0).applyMatrix4(mw);
