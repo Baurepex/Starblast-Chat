@@ -184,8 +184,105 @@ window.__squadStyle = (() => {
         element.style.webkitBackgroundClip = 'text';
         element.style.color = 'transparent';
     }
+    // ---- Shared name rendering (used by the game canvas hook AND the settings preview) ----
+    const HEX6 = /^#[0-9a-fA-F]{6}$/;
+    function rgba(color, alpha) {
+        const n = parseInt((HEX6.test(color) ? color : '#00ff88').slice(1), 16);
+        return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + Math.max(0, Math.min(1, alpha)) + ')';
+    }
+    // Gradient across the real text width (fixes single-colour names), respecting textAlign.
+    function textFill(ctx, x, width, align, style) {
+        const w = Math.max(width, 1);
+        const start = align === 'center' ? x - w / 2 : align === 'right' || align === 'end' ? x - w : x;
+        const gradient = ctx.createLinearGradient(start, 0, start + w, 0);
+        gradient.addColorStop(0, style.color1); gradient.addColorStop(1, style.color2);
+        return gradient;
+    }
+    // Paints a translucent banner over a scoreboard row. Never fully covers the row.
+    function drawBanner(ctx, left, top, width, height, style, image) {
+        const kind = style && style.banner;
+        if (!kind || kind === 'none' || !(width > 0) || !(height > 0)) return;
+        const a = HEX6.test(style.accent) ? style.accent : '#00ff88';
+        const b = HEX6.test(style.color2) ? style.color2 : a;
+        const opacity = Number.isFinite(style.opacity) ? Math.max(0.1, Math.min(1, style.opacity)) : 0.75;
+        const right = left + width, bottom = top + height;
+        const horizontal = (x0, x1, stops) => {
+            const g = ctx.createLinearGradient(x0, 0, x1, 0);
+            for (const [at, color] of stops) g.addColorStop(at, color);
+            return g;
+        };
+        ctx.save();
+        try {
+            ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
+            ctx.globalAlpha = opacity; ctx.shadowBlur = 0; ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.lineWidth = 1;
+            const sweep = (strength) => {
+                ctx.fillStyle = horizontal(left, right, [[0, rgba(a, strength)], [.55, rgba(a, strength * .35)], [1, rgba(a, 0)]]);
+                ctx.fillRect(left, top, width, height);
+            };
+            const underline = () => {
+                ctx.fillStyle = horizontal(left, right, [[0, rgba(a, 1)], [1, rgba(b, 0)]]);
+                ctx.fillRect(left, bottom - 2, width, 2);
+            };
+            switch (kind) {
+                case 'plate':
+                    sweep(.55); underline();
+                    ctx.fillStyle = rgba(a, 1); ctx.fillRect(left, top, Math.max(3, height * .12), height);
+                    break;
+                case 'sweep':
+                    sweep(.8); underline();
+                    break;
+                case 'neon':
+                    ctx.fillStyle = 'rgba(0,8,10,.4)'; ctx.fillRect(left, top, width, height);
+                    sweep(.22);
+                    ctx.strokeStyle = rgba(a, .95); ctx.lineWidth = 2;
+                    ctx.shadowColor = a; ctx.shadowBlur = Math.max(6, height * .5);
+                    ctx.strokeRect(left + 1, top + 1, width - 2, height - 2);
+                    break;
+                case 'chevron': {
+                    const edge = width * .7, slant = height * .6;
+                    ctx.fillStyle = horizontal(left, left + edge, [[0, rgba(a, .8)], [1, rgba(b, .3)]]);
+                    ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left + edge, top);
+                    ctx.lineTo(left + edge - slant, bottom); ctx.lineTo(left, bottom); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = rgba(b, .55);
+                    ctx.beginPath(); ctx.moveTo(left + edge + 5, top); ctx.lineTo(left + edge + 11, top);
+                    ctx.lineTo(left + edge + 11 - slant, bottom); ctx.lineTo(left + edge + 5 - slant, bottom); ctx.closePath(); ctx.fill();
+                    break;
+                }
+                case 'split': {
+                    const cut = left + width * .58, slant = height * .7;
+                    ctx.fillStyle = horizontal(left, cut, [[0, rgba(a, .7)], [1, rgba(a, .3)]]);
+                    ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(cut + slant, top); ctx.lineTo(cut, bottom); ctx.lineTo(left, bottom); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = horizontal(cut, right, [[0, rgba(b, .5)], [1, rgba(b, .15)]]);
+                    ctx.beginPath(); ctx.moveTo(cut + slant, top); ctx.lineTo(right, top); ctx.lineTo(right, bottom); ctx.lineTo(cut, bottom); ctx.closePath(); ctx.fill();
+                    ctx.strokeStyle = 'rgba(255,255,255,.55)';
+                    ctx.beginPath(); ctx.moveTo(cut + slant, top); ctx.lineTo(cut, bottom); ctx.stroke();
+                    break;
+                }
+                case 'scan':
+                    sweep(.5);
+                    ctx.fillStyle = rgba(b, .3);
+                    for (let y = top + 1; y < bottom; y += 3) ctx.fillRect(left, y, width, 1);
+                    ctx.fillStyle = rgba(a, .9); ctx.fillRect(left, top, width, 1);
+                    break;
+                case 'image': {
+                    const img = image || getImage(style.image);
+                    if (img) {
+                        const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+                        const cover = Math.max(width / iw, height / ih), dw = iw * cover, dh = ih * cover;
+                        ctx.drawImage(img, left + (width - dw) / 2, top + (height - dh) / 2, dw, dh);
+                        // Darker on the left, where the name is, so text stays readable.
+                        ctx.fillStyle = horizontal(left, right, [[0, 'rgba(0,0,0,.6)'], [1, 'rgba(0,0,0,.12)']]);
+                        ctx.fillRect(left, top, width, height);
+                    } else sweep(.6);
+                    ctx.fillStyle = rgba(a, .9); ctx.fillRect(left, bottom - 2, width, 2);
+                    break;
+                }
+                default: break;
+            }
+        } finally { ctx.restore(); }
+    }
     loadFont(read().font);
-    return { read, save, set, get, byName, byId, getImage, applyElement, loadFont, fonts, drop: id => remote.delete(id), clear: () => remote.clear() };
+    return { read, save, set, get, byName, byId, getImage, applyElement, loadFont, fonts, drawBanner, textFill, drop: id => remote.delete(id), clear: () => remote.clear() };
 })();
 
 // =====================================================================
@@ -914,43 +1011,24 @@ window.__squadStyle = (() => {
                     const x = Number(rest[0]) || 0, y = Number(rest[1]) || 0;
                     const px = (this.font.match(/[\d.]+(?:px|pt)/) || ['14px'])[0];
                     const row = boardRows.get(this);
-                    if (row && this.textAlign === 'left' && x >= row.x && x < row.x + row.width && y >= row.y && y <= row.y + row.height && style.banner !== 'none') {
-                        const left = row.x, width = row.width, height = row.height, top = row.y;
+                    const hasBanner = !!row && style.banner && style.banner !== 'none' && x >= row.x && x < row.x + row.width && y >= row.y && y <= row.y + row.height;
+                    if (hasBanner) {
                         paintingBanner = true;
-                        this.save();
                         try {
-                        this.beginPath(); this.rect(left, top, width, height); this.clip();
-                        this.globalAlpha = Number.isFinite(style.opacity) ? Math.max(0.1, Math.min(1, style.opacity)) : 0.75;
-                        const image = style.banner === 'image' && window.__squadStyle.getImage(style.image);
-                        if (image) {
-                            const iw = image.naturalWidth || image.width, ih = image.naturalHeight || image.height;
-                            const cover = Math.max(width / iw, height / ih), dw = iw * cover, dh = ih * cover;
-                            this.drawImage(image, left + (width - dw) / 2, top + (height - dh) / 2, dw, dh);
-                        }
-                        else if (style.banner !== 'image') {
-                            const gradient = this.createLinearGradient(left, top, left + width, top);
-                            gradient.addColorStop(0, style.accent);
-                            gradient.addColorStop(1, style.banner === 'split' ? style.color2 : 'rgba(0,0,0,0)');
-                            this.fillStyle = gradient;
-                            if (style.banner === 'chevron') {
-                                this.beginPath(); this.moveTo(left + height * 0.5, top); this.lineTo(left + width, top);
-                                this.lineTo(left + width - height * 0.5, top + height); this.lineTo(left, top + height); this.closePath(); this.fill();
-                            } else this.fillRect(left, top, width, height);
-                            if (style.banner === 'neon' || style.banner === 'plate') { this.strokeStyle = style.accent; this.lineWidth = style.banner === 'neon' ? 2 : 1; this.strokeRect(left, top, width, height); }
-                            if (style.banner === 'scan') { this.fillStyle = style.color2; this.globalAlpha = 0.3; for (let row = top + 2; row < top + height; row += 4) this.fillRect(left, row, width, 1); }
-                        }
-                        } finally { this.restore(); }
-                        // The original game draws the badge and ship icon before the name.
-                        // Restore them on top of the banner, outside its clipped area.
-                        for (const image of row.images) { this.globalAlpha = image.alpha; origImage.apply(this, image.args); }
-                        this.globalAlpha = 1;
-                        paintingBanner = false;
+                            window.__squadStyle.drawBanner(this, row.x, row.y, row.width, row.height, style);
+                            // The game draws badge and ship icon before the name; put them back on top.
+                            for (const image of row.images) { this.globalAlpha = image.alpha; origImage.apply(this, image.args); }
+                            this.globalAlpha = 1;
+                        } finally { paintingBanner = false; }
                     }
                     this.font = 'bold ' + px + ' "' + style.font + '", sans-serif';
-                    const width = this.measureText(out).width;
-                    const gradient = this.createLinearGradient(x, y, x + Math.max(width, 1), y);
-                    gradient.addColorStop(0, style.color1); gradient.addColorStop(1, style.color2);
-                    this.fillStyle = gradient;
+                    const textWidth = this.measureText(out).width;
+                    this.fillStyle = window.__squadStyle.textFill(this, x, textWidth, this.textAlign, style);
+                    if (hasBanner) {
+                        // Dark outline keeps the name readable on any banner.
+                        this.shadowBlur = 0; this.lineJoin = 'round'; this.lineWidth = 3; this.strokeStyle = 'rgba(0,0,0,.55)';
+                        origStroke.call(this, out, ...rest);
+                    }
                     this.shadowColor = style.color1; this.shadowBlur = glow;
                     return origFill.call(this, out, ...rest);
                 } finally { paintingBanner = false; this.restore(); }
@@ -1609,22 +1687,15 @@ window.__squadStyle = (() => {
             ),
             createSection(
                 "Own name",
-                createColorRow(
-                    "Color own name",
-                    cfg.colorSelf,
-                    cfg.colorSelfColor,
-                    v => {
-                        cfg.colorSelf = v;
-                        saveCfg();
-                        renderPlayers();
-                    },
-                    v => {
-                        cfg.colorSelfColor = v;
-                        saveCfg();
-                        renderPlayers();
-                    }
-                ),
-                createGlowRow("glowSelfSize")
+                el("div", "", {
+                    className: "sbp-hint",
+                    textContent: "Colour, glow and style of your own name are one setting now."
+                }),
+                createButton(
+                    "Open name style…",
+                    () => window.__openAnonSettings && window.__openAnonSettings("style"),
+                    "width:100%;margin-top:6px;"
+                )
             )
         ];
     }
@@ -2087,6 +2158,19 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
          */
         setInterval(ensureInstalled, 500);
     }
+
+    // Bridge for the settings window: one place for own-name colour and glow.
+    window.__anonNames = {
+        get: () => ({ color: cfg.colorSelfColor, glow: cfg.glowSelfSize, enabled: cfg.colorSelf }),
+        set: patch => {
+            if (!patch || typeof patch !== "object") return;
+            if (typeof patch.color === "string" && /^#[0-9a-fA-F]{6}$/.test(patch.color)) cfg.colorSelfColor = patch.color;
+            if (Number.isFinite(patch.glow)) cfg.glowSelfSize = Math.min(30, Math.max(0, Math.round(patch.glow)));
+            if (typeof patch.enabled === "boolean") cfg.colorSelf = patch.enabled;
+            saveCfg();
+            renderPlayers();
+        }
+    };
 
     // Code injector support
     window.sbCodeRunners = window.sbCodeRunners || [];
@@ -3507,231 +3591,750 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         }
     }
 
-    // ===================== SETTINGS WINDOW =====================
-    function openSettingsWindow() {
-        const existing = $('chat-settings-overlay');
-        if (existing) { existing.remove(); return; }
+    // ===================== SETTINGS WINDOW (v3) =====================
+    const SETTINGS_TABS = [['chat', 'Chat'], ['style', 'Name'], ['keys', 'Shortcuts'], ['data', 'Backup']];
+    const BANNER_TYPES = [['none', 'None'], ['plate', 'Plate'], ['sweep', 'Sweep'], ['neon', 'Neon'], ['chevron', 'Chevron'], ['split', 'Split'], ['scan', 'Scan'], ['image', 'Picture']];
+    const ALERT_LABELS = [['sun', 'Meet at the sun'], ['leader', 'Meet at the leader'], ['leaderAttack', 'Attack the leader'], ['help', 'I need help']];
+    const FONT_GROUPS = [
+        ['System', ['Arial', 'Georgia', 'Verdana', 'Courier New', 'Trebuchet MS', 'Impact']],
+        ['Tech', ['Exo 2', 'Orbitron', 'Aldrich', 'Jura', 'Zen Dots', 'Tilt Warp', 'Wallpoet', 'Righteous', 'Press Start 2P', 'Black Ops One']],
+        ['Display', ['Bebas Neue', 'Monoton', 'Faster One', 'Bungee Shade', 'Bungee Inline', 'Bungee Spice', 'Fascinate', 'Frijole', 'Trade Winds', 'Cinzel', 'Rubik Glitch', 'Rubik Wet Paint', 'Rubik Iso', 'Rubik Spray Paint', 'Rubik Vinyl']],
+        ['Dark', ['Nosifer', 'Creepster', 'Butcherman', 'Pirata One', 'UnifrakturCook', 'Metal Mania']],
+        ['Script', ['Great Vibes', 'Sacramento', 'Dancing Script', 'Pacifico', 'Lobster', 'Permanent Marker']],
+        ['Fun', ['Bangers', 'Luckiest Guy', 'Fredoka One']]
+    ];
+    const STYLE_DEFAULTS = { enabled: false, color1: '#00ff88', color2: '#66ccff', accent: '#00ff88', font: 'Arial', banner: 'none', image: '', opacity: 0.75 };
+    const DEFAULT_GLOW = 12;
+    const STYLE_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+    const GAME_KEY_CODES = /^(Key[WASDEXZ]|Arrow(?:Up|Down|Left|Right)|Digit\d)$/;
+    const RESERVED_KEYS = /^(Enter|Space|Tab|Escape|F1)$/;
+    const ARROW_GLYPHS = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+    const keyName = (code) => ARROW_GLYPHS[code] || String(code).replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ');
+    const cleanKeys = (k) => Object.fromEntries(alertTypes.filter((t) => typeof k[t] === 'string' && k[t]).map((t) => [t, k[t]]));
+    const CHAT_FP_KEYS = ['fontSize', 'opacity', 'chatColor', 'showBorder', 'fontFamily', 'nameBold'];
 
-        const s = state.settings;
+    let lastSettingsTab = 'chat';
+    let closeSettingsWindow = null;
 
-        const overlay = document.createElement('div');
-        overlay.id = 'chat-settings-overlay';
-        overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:10001;display:flex;justify-content:center;align-items:center;';
-
-        const win = document.createElement('div');
-        win.id = 'chat-settings-window';
-        win.style.cssText = 'background:linear-gradient(145deg,#121c20,#080d10);border:1px solid #32675c;border-radius:12px;padding:20px;width:400px;max-width:90%;max-height:90%;overflow-y:auto;color:#edf8f5;font-family:Arial,sans-serif;box-shadow:0 18px 60px rgba(0,0,0,.65);';
-
-        const sizeOptions = FONT_SIZES
-        .map((v) => '<option value="' + v + '">' + v + (v === '13px' ? ' (Normal)' : '') + '</option>')
-        .join('');
-        const familyOptions = FONT_FAMILIES
-        .map((f) => '<option value="' + f.value.replace(/"/g, '&quot;') + '">' + f.label + '</option>')
-        .join('');
-        const opacityPct = Math.round(parseFloat(s.opacity) * 100);
-        const fieldStyle = 'width:100%;padding:8px;background:#2a2a2a;color:#fff;border:1px solid #ffffff;border-radius:4px;';
-        const colorStyle = 'width:100%;height:40px;border:1px solid #ffffff;border-radius:4px;background:#2a2a2a;cursor:pointer;';
-
-        win.innerHTML =
-            '<h2 style="color:#d8fff4;margin-top:0;text-align:center;font-size:22px;letter-spacing:2px;">ANONYMOUS</h2><p style="text-align:center;color:#8eb5a9;margin-top:-10px">Chat settings</p>' +
-
-            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Font Size:</label>' +
-            '<select id="setting-fontsize" style="' + fieldStyle + '">' + sizeOptions + '</select></div>' +
-
-            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Opacity: <span id="opacity-value">' + opacityPct + '%</span></label>' +
-            '<input type="range" id="setting-opacity" min="20" max="100" value="' + opacityPct + '" style="width:100%;"></div>' +
-
-            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Chat Border Color:</label>' +
-            '<input type="color" id="setting-color" value="' + s.chatColor + '" style="' + colorStyle + '"></div>' +
-
-            '<div style="margin-bottom:15px;"><label style="display:block;margin-bottom:5px;">Your Name Color:</label>' +
-            '<input type="color" id="setting-namecolor" value="' + s.nameColor + '" style="' + colorStyle + '"></div>' +
-
-            '<div style="margin-bottom:15px;"><label style="display:flex;align-items:center;cursor:pointer;">' +
-            '<input type="checkbox" id="setting-namebold" ' + (s.nameBold ? 'checked' : '') + ' style="margin-right:10px;width:18px;height:18px;cursor:pointer;">Bold Names</label></div>' +
-
-            '<div style="margin-bottom:15px;"><label style="display:flex;align-items:center;cursor:pointer;">' +
-            '<input type="checkbox" id="setting-border" ' + (s.showBorder ? 'checked' : '') + ' style="margin-right:10px;width:18px;height:18px;cursor:pointer;">Show Chat Border</label></div>' +
-
-            '<div style="margin-bottom:20px;"><label style="display:block;margin-bottom:5px;">Font Family:</label>' +
-            '<select id="setting-fontfamily" style="' + fieldStyle + '">' + familyOptions + '</select></div>' +
-
-            '<div style="display:flex;gap:10px;margin-top:20px;">' +
-            '<button id="settings-reset" style="flex:1;padding:10px;background:#ff4444;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">🔄 Reset</button>' +
-            '<button id="settings-save" style="flex:1;padding:10px;background:#ffffff;color:#000;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">💾 Save</button>' +
-            '<button id="settings-close" style="flex:1;padding:10px;background:#666;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:bold;">✖ Close</button>' +
-            '</div>';
-
-        // Shared name appearance; disabled until explicitly enabled by the player.
-        const cosmetic = document.createElement('section');
-        cosmetic.style.cssText = 'border-top:1px solid #555;margin-top:16px;padding-top:10px';
-        cosmetic.innerHTML = '<h3>Name style</h3><p>Shared with verified client users. Banners appear on the leaderboard.</p>' +
-            '<label><input type="checkbox" id="style-enabled"> Enable my style</label>' +
-            '<p>Text colours <input type="color" id="style-color1"> <input type="color" id="style-color2"></p>' +
-            '<p>Font <select id="style-font">' + window.__squadStyle.fonts.map(font => '<option>' + font + '</option>').join('') + '</select></p>' +
-            '<p>Banner <select id="style-banner"><option value="none">None</option><option value="plate">Plate</option><option value="sweep">Sweep</option><option value="neon">Neon</option><option value="chevron">Chevron</option><option value="split">Split</option><option value="scan">Scan</option><option value="image">Picture</option></select> <input type="color" id="style-accent"></p>' +
-            '<p><label>Banner opacity <input type="range" id="style-opacity" min="10" max="100" step="5"></label> <span id="style-opacity-value"></span></p>' +
-            '<p><label>Banner picture <input type="file" id="style-image" accept="image/png,image/jpeg,image/webp"></label></p>' +
-            '<div id="style-preview-row" style="padding:10px;margin:8px 0;border:1px solid #555;border-radius:5px;background:#101522"><span id="style-preview" style="font-size:18px;font-weight:bold">Your name preview</span></div><p id="style-image-status"></p>';
-        const styleInput = id => cosmetic.querySelector('#style-' + id);
-        const styleDraft = {...window.__squadStyle.read()};
-        styleInput('enabled').checked = styleDraft.enabled;
-        for (const field of ['color1','color2','accent','font','banner']) styleInput(field).value = styleDraft[field];
-        styleInput('opacity').value = Math.round((Number.isFinite(styleDraft.opacity) ? styleDraft.opacity : 0.75) * 100);
-        let imagePending = false;
-        const previewStyle = () => {
-            const current = {enabled:true, color1:styleInput('color1').value, color2:styleInput('color2').value, font:styleInput('font').value};
-            const preview = styleInput('preview'); preview.textContent = window.__squadGameName || getUsername();
-            styleInput('opacity-value').textContent = styleInput('opacity').value + '%';
-            window.__squadStyle.applyElement(preview, current);
-            const row = styleInput('preview-row'), banner = styleInput('banner').value, accent = styleInput('accent').value;
-            row.style.background = '#101522';
-            if (banner === 'image' && styleDraft.image) row.style.background = 'linear-gradient(rgba(0,0,0,.25),rgba(0,0,0,.25)), url("' + styleDraft.image + '") center / cover';
-            else if (banner === 'split') row.style.background = 'linear-gradient(110deg,' + accent + ' 60%,' + current.color2 + ' 60%)';
-            else if (banner !== 'none') row.style.background = 'linear-gradient(90deg,' + accent + ',#101522)';
-            row.style.borderColor = banner === 'neon' ? accent : '#555';
-        };
-        cosmetic.addEventListener('input', previewStyle); previewStyle();
-        styleInput('font').addEventListener('change', () => { const value = {...styleDraft, font:styleInput('font').value}; window.__squadStyle.loadFont(value.font); });
-        styleInput('image').addEventListener('change', () => {
-            const file = styleInput('image').files[0];
-            if (!file) return;
-            if (file.size > 2 * 1024 * 1024 || !/^image\/(jpeg|png|webp)$/.test(file.type)) { styleInput('image-status').textContent = 'Choose a PNG, JPEG or WebP up to 2 MB.'; return; }
-            imagePending = true; styleInput('image-status').textContent = 'Checking image…';
-            const reader = new FileReader();
-            reader.onload = () => {
-                const img = new Image();
-                img.onload = () => {
-                    if (img.naturalWidth > 4096 || img.naturalHeight > 4096) styleInput('image-status').textContent = 'Maximum image dimensions: 4096 × 4096.';
-                    else { styleDraft.image = reader.result; styleInput('banner').value = 'image'; styleInput('image-status').textContent = 'Original picture ready.'; previewStyle(); }
-                    imagePending = false;
-                };
-                img.onerror = () => { imagePending = false; styleInput('image-status').textContent = 'Could not load this picture.'; };
-                img.src = reader.result;
-            };
-            reader.onerror = () => { imagePending = false; styleInput('image-status').textContent = 'Could not read this picture.'; };
-            reader.readAsDataURL(file);
-        });
-        win.insertBefore(cosmetic, win.lastElementChild);
-
-        // Alert shortcuts are unassigned by default to avoid taking over game controls.
-        const shortcutSection = document.createElement('section');
-        shortcutSection.style.cssText = 'border-top:1px solid #555;margin-top:16px;padding-top:10px';
-        const title = document.createElement('h3'); title.textContent = 'Squad alert shortcuts'; shortcutSection.appendChild(title);
-        const hint = document.createElement('p'); hint.textContent = 'Click a button and press a key. Use keys that do not conflict with game controls. Escape cancels.'; hint.style.fontSize = '12px'; shortcutSection.appendChild(hint);
-        const pending = Object.assign({}, readShortcuts()), buttons = {};
-        for (const [type, label] of [['sun','Meet at the sun'],['leader','Meet at the leader'],['leaderAttack','Attack the leader'],['help','I need help']]) {
-            const row = document.createElement('div'); row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0';
-            const text = document.createElement('span'); text.textContent = label;
-            const button = document.createElement('button'); button.type = 'button'; button.style.cssText = 'min-width:130px;padding:7px;cursor:pointer'; button.textContent = pending[type] || 'Not assigned';
-            button.addEventListener('click', () => { if (shortcutCapture && buttons[shortcutCapture]) buttons[shortcutCapture].textContent = pending[shortcutCapture] || 'Not assigned'; shortcutCapture = type; button.textContent = 'Press a key…'; button.focus(); });
-            buttons[type] = button; row.append(text,button); shortcutSection.appendChild(row);
-        }
-        overlay.addEventListener('keydown', (e) => {
-            if (!shortcutCapture) return;
-            e.preventDefault(); e.stopImmediatePropagation();
-            const type = shortcutCapture; shortcutCapture = null;
-            if (e.code === 'Escape') { buttons[type].textContent = pending[type] || 'Not assigned'; return; }
-            if (!e.code || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || /^(Enter|Space|Tab|F1)$/.test(e.code)) { buttons[type].textContent = pending[type] || 'Not assigned'; return; }
-            for (const other of alertTypes) if (other !== type && pending[other] === e.code) { delete pending[other]; buttons[other].textContent = 'Not assigned'; }
-            pending[type] = e.code; buttons[type].textContent = e.code;
-        }, true);
-        const resetShortcuts = document.createElement('button'); resetShortcuts.type='button'; resetShortcuts.textContent='Clear shortcuts'; resetShortcuts.addEventListener('click', () => { for (const type of alertTypes) { delete pending[type]; buttons[type].textContent = 'Not assigned'; } shortcutCapture = null; }); shortcutSection.appendChild(resetShortcuts);
-        win.insertBefore(shortcutSection, win.lastElementChild);
-        const saveButton = win.querySelector('#settings-save');
-        saveButton.addEventListener('click', () => { storageSet(SQUAD_SHORTCUTS_KEY, JSON.stringify(pending)); shortcutCapture = null; });
-        saveButton.addEventListener('click', () => {
-            if (imagePending) return;
-            styleDraft.enabled = styleInput('enabled').checked;
-            for (const field of ['color1','color2','accent','font','banner']) styleDraft[field] = styleInput(field).value;
-            styleDraft.opacity = Number(styleInput('opacity').value) / 100;
-            if (styleDraft.banner === 'image' && !styleDraft.image) styleDraft.banner = 'none';
-            try { window.__squadStyle.save(styleDraft); }
-            catch (_) { addSystemMessage('Could not save the name style. Try a smaller banner image.'); }
-        });
-        const closeShortcuts = () => { shortcutCapture = null; };
-        win.querySelector('#settings-close').addEventListener('click', closeShortcuts);
-        overlay.addEventListener('click', e => { if (e.target === overlay) closeShortcuts(); });
-        overlay.appendChild(win);
-        document.body.appendChild(overlay);
-
-        const el = (id) => $(id);
-        el('setting-fontsize').value = s.fontSize;
-        el('setting-fontfamily').value = s.fontFamily;
-
-        el('setting-opacity').addEventListener('input', function () {
-            el('opacity-value').textContent = this.value + '%';
-        });
-
-        const fillForm = (v) => {
-            const pct = Math.round(parseFloat(v.opacity) * 100);
-            el('setting-fontsize').value = v.fontSize;
-            el('setting-opacity').value = pct;
-            el('opacity-value').textContent = pct + '%';
-            el('setting-color').value = v.chatColor;
-            el('setting-namecolor').value = v.nameColor;
-            el('setting-namebold').checked = v.nameBold;
-            el('setting-border').checked = v.showBorder;
-            el('setting-fontfamily').value = v.fontFamily;
-        };
-
-        // Changes are applied and saved as the user makes them.
-        const applyLiveChatSettings = () => {
-            const next = sanitizeSettings({
-                fontSize: el('setting-fontsize').value,
-                opacity: (el('setting-opacity').value / 100).toFixed(2),
-                chatColor: el('setting-color').value,
-                nameColor: el('setting-namecolor').value,
-                showBorder: el('setting-border').checked,
-                fontFamily: el('setting-fontfamily').value,
-                nameBold: el('setting-namebold').checked
-            });
-            state.settings = next;
-            saveSettings(next);
-            applySettings(next);
-        };
-        for (const id of ['setting-fontsize','setting-opacity','setting-color','setting-namecolor','setting-namebold','setting-border','setting-fontfamily']) {
-            el(id).addEventListener('input', applyLiveChatSettings);
-            el(id).addEventListener('change', applyLiveChatSettings);
-        }
-
-        // Keys in the settings window must not go to the game; Esc closes it
-        overlay.addEventListener('keydown', (e) => {
-            e.stopPropagation();
-            if (e.key === 'Escape') overlay.remove();
-        });
-        overlay.addEventListener('keyup', (e) => e.stopPropagation());
-
-        overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-
-        el('settings-reset').addEventListener('click', () => {
-            const defaults = defaultSettings();
-            fillForm(defaults);
-            state.settings = defaults;
-            saveSettings(defaults);
-            applySettings(defaults);
-            addSystemMessage('✅ Settings reset to default!');
-        });
-
-        el('settings-save').addEventListener('click', () => {
-            const next = sanitizeSettings({
-                fontSize: el('setting-fontsize').value,
-                opacity: (el('setting-opacity').value / 100).toFixed(2),
-                chatColor: el('setting-color').value,
-                nameColor: el('setting-namecolor').value,
-                showBorder: el('setting-border').checked,
-                fontFamily: el('setting-fontfamily').value,
-                nameBold: el('setting-namebold').checked
-            });
-            state.settings = next;
-            saveSettings(next);
-            applySettings(next);
-            addSystemMessage('✅ Settings saved successfully!');
-            overlay.remove();
-        });
-
-        el('settings-close').addEventListener('click', () => overlay.remove());
+    function injectSettingsStyles() {
+        if ($('chat-settings-style')) return;
+        const css = document.createElement('style');
+        css.id = 'chat-settings-style';
+        css.textContent = `
+#chat-settings-overlay{position:fixed;inset:0;z-index:10001;display:flex;align-items:center;justify-content:center;background:rgba(2,8,10,.78);backdrop-filter:blur(3px);font-family:Arial,sans-serif}
+#chat-settings-window{
+  --ac:#1fd39b;--line:rgba(103,226,190,.35);--txt:#d9fff1;--mut:#8eb5a9;--field:#0e2422;
+  width:min(580px,96vw);height:min(700px,92vh);display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;
+  color:var(--txt);font-size:13px;line-height:1.35;outline:none;
+  background:linear-gradient(145deg,rgba(12,37,36,.98),rgba(5,15,20,.98));
+  border:1px solid rgba(103,226,190,.4);border-radius:12px;box-shadow:0 18px 60px rgba(0,0,0,.65);accent-color:var(--ac);
+}
+#chat-settings-window *{box-sizing:border-box}
+#chat-settings-window [hidden]{display:none!important}
+#chat-settings-window .cs-head{display:flex;align-items:center;gap:12px;padding:12px 16px;background:linear-gradient(100deg,#123f39,#0a2024);border-bottom:1px solid var(--line)}
+#chat-settings-window .cs-title{font:18px 'Black Ops One','Orbitron','Arial Black',sans-serif;letter-spacing:.2em;color:#eafff8;text-shadow:0 0 10px rgba(31,211,155,.5)}
+#chat-settings-window .cs-sub{flex:1;color:var(--mut);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+#chat-settings-window .cs-x{background:none;border:0;color:#9dffe0;font-size:18px;line-height:1;cursor:pointer;opacity:.85;transition:color .15s,transform .15s}
+#chat-settings-window .cs-x:hover{color:#ff6b6b;transform:scale(1.15);opacity:1}
+#chat-settings-window .cs-tabs{display:flex;border-bottom:1px solid var(--line);background:rgba(0,0,0,.18)}
+#chat-settings-window .cs-tab{flex:1;padding:10px 4px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:inherit;font-size:11px;text-transform:uppercase;letter-spacing:.12em;cursor:pointer;transition:color .12s}
+#chat-settings-window .cs-tab:hover{color:var(--txt)}
+#chat-settings-window .cs-tab.active{color:#83eac8;border-bottom-color:#83eac8;text-shadow:0 0 8px rgba(99,216,174,.5)}
+#chat-settings-window .cs-body{flex:1;overflow-y:auto;padding:14px 16px;scrollbar-width:thin;scrollbar-color:rgba(103,226,190,.4) transparent}
+#chat-settings-window .cs-sec{margin-bottom:18px}
+#chat-settings-window .cs-sec-title{margin:0 0 8px;padding-bottom:5px;border-bottom:1px solid rgba(103,226,190,.2);font-size:11px;color:#83eac8;text-transform:uppercase;letter-spacing:.14em}
+#chat-settings-window .cs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px;margin:6px 0}
+#chat-settings-window .cs-lbl{color:var(--txt)}
+#chat-settings-window .cs-hint{margin:4px 0;color:var(--mut);font-size:11px}
+#chat-settings-window .cs-hint:empty{display:none}
+#chat-settings-window .cs-adv{margin-top:6px;padding:4px 12px 8px;border:1px solid rgba(103,226,190,.2);border-radius:8px;background:rgba(0,0,0,.15)}
+#chat-settings-window .cs-select,.cs-search,.cs-text{background:var(--field);color:#e9fff8;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;outline:none}
+#chat-settings-window .cs-select:focus,.cs-search:focus,.cs-text:focus{border-color:#9affdb;box-shadow:0 0 0 2px rgba(84,217,171,.16)}
+#chat-settings-window .cs-select{min-width:150px}
+#chat-settings-window input[type=color].cs-color{width:38px;height:26px;padding:0;border:1px solid var(--line);border-radius:5px;background:var(--field);cursor:pointer}
+#chat-settings-window input[type=range].cs-range{width:150px;accent-color:var(--ac)}
+#chat-settings-window .cs-val{min-width:38px;text-align:right;color:var(--mut)}
+#chat-settings-window .cs-btn{background:rgba(20,45,39,.72);color:#d9fff3;border:1px solid rgba(99,216,174,.35);border-radius:6px;padding:7px 12px;font:inherit;font-size:11px;text-transform:uppercase;letter-spacing:.08em;cursor:pointer;transition:background .12s,box-shadow .12s}
+#chat-settings-window .cs-btn:hover:not(:disabled){background:rgba(26,92,70,.75);box-shadow:0 0 8px rgba(99,216,174,.3)}
+#chat-settings-window .cs-btn:disabled{opacity:.4;cursor:default}
+#chat-settings-window .cs-btn.primary{background:linear-gradient(125deg,#103a35,#148a70);border-color:rgba(163,255,226,.55);color:#fff}
+#chat-settings-window .cs-btn.danger:hover:not(:disabled){background:rgba(120,30,30,.7);border-color:#ff6b6b}
+#chat-settings-window .cs-btn.small{padding:4px 8px}
+#chat-settings-window .cs-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#chat-settings-window .cs-switch{position:relative;display:inline-block;width:38px;height:20px;flex:none}
+#chat-settings-window .cs-switch input{position:absolute;opacity:0;width:0;height:0}
+#chat-settings-window .cs-switch span{position:absolute;inset:0;background:#16302d;border:1px solid var(--line);border-radius:20px;cursor:pointer;transition:.15s}
+#chat-settings-window .cs-switch span::before{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#cfeee4;transition:.15s}
+#chat-settings-window .cs-switch input:checked+span{background:linear-gradient(120deg,#148a70,#1fd39b);border-color:#1fd39b}
+#chat-settings-window .cs-switch input:checked+span::before{transform:translateX(18px);background:#eafff8}
+#chat-settings-window .cs-switch input:focus-visible+span{outline:2px solid #9affdb;outline-offset:2px}
+#chat-settings-window .cs-prevwrap{padding:10px;border:1px solid var(--line);border-radius:8px;background:radial-gradient(circle at 20% 20%,#12303a,#050b10 70%)}
+#chat-settings-window .cs-chatprev{border:2px solid;border-radius:8px;padding-bottom:6px;background:rgba(0,0,0,.25);transition:opacity .15s}
+#chat-settings-window .cs-chatprev-head{display:flex;align-items:center;justify-content:space-between;padding:4px 8px;font-size:14px;font-weight:bold;text-shadow:2px 2px 4px #000}
+#chat-settings-window .cs-chatprev-sep{height:1px;margin:0 4px 4px}
+#chat-settings-window .cs-chatprev-msgs{padding:2px 8px;color:#fff;line-height:1.3}
+#chat-settings-window .cs-nameline{margin-top:8px;padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.3);font-size:15px;color:#fff}
+#chat-settings-window .cs-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}
+#chat-settings-window .cs-chip{padding:7px 4px;background:var(--field);color:var(--txt);border:1px solid var(--line);border-radius:6px;font:inherit;cursor:pointer}
+#chat-settings-window .cs-chip:hover{border-color:#9affdb}
+#chat-settings-window .cs-chip.active{border-color:#9affdb;background:linear-gradient(120deg,#123f39,#148a70);color:#fff;box-shadow:0 0 8px rgba(31,211,155,.3)}
+#chat-settings-window .cs-btn.cs-fontbtn{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;font-size:15px;text-transform:none;letter-spacing:0}
+#chat-settings-window .cs-pop{margin-top:6px;padding:8px;background:rgba(5,15,18,.98);border:1px solid var(--line);border-radius:8px}
+#chat-settings-window .cs-pop .cs-search{width:100%}
+#chat-settings-window .cs-poplist{max-height:230px;margin-top:6px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(103,226,190,.4) transparent}
+#chat-settings-window .cs-fontgrp{margin:8px 0 4px;color:#83eac8;font-size:10px;letter-spacing:.14em;text-transform:uppercase}
+#chat-settings-window .cs-fontitem{display:block;width:100%;padding:5px 8px;background:none;border:0;border-radius:5px;color:#e9fff8;font-size:16px;text-align:left;cursor:pointer}
+#chat-settings-window .cs-fontitem:hover{background:rgba(31,211,155,.15)}
+#chat-settings-window .cs-fontitem.active{background:rgba(31,211,155,.3)}
+#chat-settings-window .cs-key{min-width:96px}
+#chat-settings-window .cs-key.capturing{border-color:#ffd23f;color:#ffd23f}
+#chat-settings-window .cs-warn{margin:-2px 0 6px;color:#ffd23f;font-size:11px}
+#chat-settings-window .cs-warn:empty{display:none}
+#chat-settings-window .cs-foot{display:flex;align-items:center;gap:8px;padding:10px 16px;background:rgba(4,12,14,.9);border-top:1px solid var(--line)}
+#chat-settings-window .cs-dirty{color:#ffd23f;font-size:12px}
+@media (max-width:480px){
+  #chat-settings-window .cs-chips{grid-template-columns:repeat(2,1fr)}
+  #chat-settings-window .cs-row{flex-wrap:wrap}
+  #chat-settings-window .cs-tab{font-size:10px;letter-spacing:.04em}
+}
+`;
+        document.head.appendChild(css);
     }
+
+    function openSettingsWindow() {
+        // Toggle: a second /settings closes the open window.
+        if (closeSettingsWindow && $('chat-settings-overlay')) { closeSettingsWindow(); return; }
+        const stale = $('chat-settings-overlay');
+        if (stale) stale.remove();
+        injectSettingsStyles();
+
+        const fonts = window.__squadStyle.fonts;
+        const IMG_MAX_BYTES = 2 * 1024 * 1024;
+        const bridge = window.__anonNames || null;     // own-name colour/glow of the ANONYMOUS panel (module 1)
+
+        // ---- Drafts: edited live, only committed on Save ----
+        let savedChat = sanitizeSettings(state.settings || loadSettings());
+        const startStyle = { ...STYLE_DEFAULTS, ...window.__squadStyle.read() };
+        const bridgeNow = bridge ? bridge.get() : null;
+        // One colour for everything: if the advanced style is off, the in-game name colour is the source.
+        if (!startStyle.enabled && bridgeNow && HEX_COLOR.test(bridgeNow.color)) startStyle.color1 = bridgeNow.color;
+        let savedStyle = { ...startStyle };
+        let savedGlow = bridgeNow && Number.isFinite(bridgeNow.glow) ? bridgeNow.glow : DEFAULT_GLOW;
+        let savedKeys = { ...readShortcuts() };
+        let chat = { ...savedChat };
+        let style = { ...savedStyle };
+        let glow = savedGlow;
+        let keys = { ...savedKeys };
+        let gradientOn = style.color1.toLowerCase() !== style.color2.toLowerCase();
+        let color2Memory = gradientOn ? style.color2 : STYLE_DEFAULTS.color2;
+        let imagePending = false;
+        let popOpen = false;
+
+        const normColors = () => { style.color2 = gradientOn ? color2Memory : style.color1; };
+
+        // ---- Tiny DOM helper ----
+        const mk = (tag, props, ...kids) => {
+            const node = document.createElement(tag);
+            for (const [key, value] of Object.entries(props || {})) {
+                if (value == null || value === false) continue;
+                if (key === 'class') node.className = value;
+                else if (key === 'text') node.textContent = value;
+                else if (key === 'style') node.style.cssText = value;
+                else if (key === 'value' || key === 'checked') node[key] = value;
+                else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+                else node.setAttribute(key, value === true ? '' : value);
+            }
+            node.append(...kids.filter((k) => k != null && k !== false));
+            return node;
+        };
+
+        // ---- Form plumbing: every control registers a sync function ----
+        const syncs = [];
+        const reg = (fn) => { syncs.push(fn); };
+        const syncAll = () => syncs.forEach((fn) => fn());
+
+        const fingerprint = (c, s, k, g) => JSON.stringify([
+            CHAT_FP_KEYS.map((key) => c[key]),
+            Object.keys(STYLE_DEFAULTS).map((key) => s[key]),
+            alertTypes.map((t) => k[t] || null),
+            g
+        ]);
+        const isDirty = () => fingerprint(chat, style, keys, glow) !== fingerprint(savedChat, savedStyle, savedKeys, savedGlow);
+        const saveBtn = mk('button', { type: 'button', class: 'cs-btn primary', text: 'Save' });
+        const dirtyNote = mk('span', { class: 'cs-dirty', text: '● Unsaved changes', hidden: true });
+        const updateDirty = () => { const d = isDirty(); saveBtn.disabled = !d; dirtyNote.hidden = !d; };
+
+        const applyChat = () => {
+            chat = sanitizeSettings(chat);
+            chat.nameColor = style.color1;
+            state.settings = chat;          // live preview in the real chatbox
+            applySettings(chat);
+            chatPreview();
+            updateDirty();
+        };
+        const styleChanged = () => {
+            normColors();
+            chat.nameColor = style.color1;
+            state.settings = sanitizeSettings(chat);
+            stylePreview(); chatPreview(); updateDirty();
+        };
+
+        // ---- Control builders ----
+        const section = (title, ...kids) => mk('div', { class: 'cs-sec' }, mk('div', { class: 'cs-sec-title', text: title }), ...kids);
+        const row = (label, control) => mk('div', { class: 'cs-row' }, mk('span', { class: 'cs-lbl', text: label }), control);
+        const button = (text, onclick, cls, title) => mk('button', { type: 'button', class: 'cs-btn ' + (cls || ''), text, title, onclick });
+        const toggle = (get, set) => {
+            const input = mk('input', { type: 'checkbox', onchange: () => set(input.checked) });
+            reg(() => { input.checked = !!get(); });
+            return mk('label', { class: 'cs-switch' }, input, mk('span'));
+        };
+        const colorInput = (get, set) => {
+            const input = mk('input', { type: 'color', class: 'cs-color', oninput: () => set(input.value) });
+            reg(() => { input.value = get(); });
+            return input;
+        };
+        const select = (options, get, set, previewFont) => {
+            const sel = mk('select', { class: 'cs-select', onchange: () => set(sel.value) },
+                ...options.map(([value, label]) => mk('option', { value, text: label, style: previewFont ? 'font-family:' + value : null })));
+            reg(() => { sel.value = get(); });
+            return sel;
+        };
+        const range = (min, max, step, get, set, fmt) => {
+            const out = mk('span', { class: 'cs-val' });
+            const input = mk('input', {
+                type: 'range', class: 'cs-range', min, max, step,
+                oninput: () => { set(Number(input.value)); out.textContent = fmt(Number(input.value)); }
+            });
+            reg(() => { input.value = get(); out.textContent = fmt(Number(input.value)); });
+            return mk('span', { style: 'display:flex;align-items:center;gap:8px' }, input, out);
+        };
+
+        // The name exactly as chat shows it: gradient only with the advanced style, otherwise one colour.
+        const ownName = () => String(window.__squadGameName || getUsername()).slice(0, 24);
+        const nameSpan = (text, bold) => {
+            const nm = mk('span', { class: 'chat-name', text, style: 'font-weight:' + (bold ? 'bold' : 'normal') });
+            if (style.enabled) window.__squadStyle.applyElement(nm, { ...style, enabled: true });
+            else nm.style.color = style.color1;
+            return nm;
+        };
+
+        // =====================================================
+        // TAB: Chat
+        // =====================================================
+        const chatPrev = mk('div', { class: 'cs-chatprev' });
+        const chatPreview = () => {
+            const line = (nameNode, text) => mk('div', null, nameNode, mk('span', { style: 'color:#fff', text: ' ' + text }));
+            chatPrev.style.fontFamily = chat.fontFamily;
+            chatPrev.style.borderColor = chat.showBorder ? chat.chatColor : 'transparent';
+            chatPrev.style.opacity = chat.opacity;
+            const ally = mk('span', { class: 'chat-name', text: 'Ally:', style: 'color:#fff;font-weight:' + (chat.nameBold ? 'bold' : 'normal') });
+            chatPrev.replaceChildren(
+                mk('div', { class: 'cs-chatprev-head', style: 'color:' + chat.chatColor },
+                    mk('span', { text: 'ANONYMOUS · 3' }),
+                    mk('span', { style: 'width:8px;height:8px;border-radius:50%;background:#00ff88' })),
+                mk('div', { class: 'cs-chatprev-sep', style: 'background:' + (chat.showBorder ? chat.chatColor : 'transparent') }),
+                mk('div', { class: 'cs-chatprev-msgs', style: 'font-size:' + chat.fontSize },
+                    line(nameSpan(ownName() + ':', chat.nameBold), 'Meet at the sun!'),
+                    line(ally, 'On my way'),
+                    mk('div', { class: 'chat-system', text: '✅ Verified!' }))
+            );
+        };
+
+        const chatPane = [
+            section('Preview', mk('div', { class: 'cs-prevwrap' }, chatPrev),
+                mk('div', { class: 'cs-hint', text: 'Changes also show live in the real chat box. Nothing is kept until you press Save.' })),
+            section('Text',
+                row('Font size', select(FONT_SIZES.map((v) => [v, v + (v === '13px' ? ' (default)' : '')]), () => chat.fontSize, (v) => { chat.fontSize = v; applyChat(); })),
+                row('Font family', select(FONT_FAMILIES.map((f) => [f.value, f.label]), () => chat.fontFamily, (v) => { chat.fontFamily = v; applyChat(); }, true))),
+            section('Window',
+                row('Opacity', range(20, 100, 5, () => Math.round(parseFloat(chat.opacity) * 100), (v) => { chat.opacity = (v / 100).toFixed(2); applyChat(); }, (v) => v + '%')),
+                row('Show border', toggle(() => chat.showBorder, (v) => { chat.showBorder = v; applyChat(); })),
+                row('Border color', colorInput(() => chat.chatColor, (v) => { chat.chatColor = v; applyChat(); }))),
+            section('Names',
+                row('Bold names', toggle(() => chat.nameBold, (v) => { chat.nameBold = v; applyChat(); })),
+                mk('div', { class: 'cs-hint', text: 'Your own name colour and style are set in the Name tab – one setting for chat, leaderboard and game.' })),
+            mk('div', { class: 'cs-btns' }, button('Reset chat settings', () => { const keep = chat.nameColor; chat = defaultSettings(); chat.nameColor = keep; syncAll(); applyChat(); }))
+        ];
+
+        // =====================================================
+        // TAB: Name (colour + glow + advanced style)
+        // =====================================================
+        const BW = 520, RH = 36, BH = 78;
+        const boardCanvas = mk('canvas', { width: BW * 2, height: BH * 2, style: 'width:100%;height:auto;display:block;border-radius:8px;border:1px solid rgba(103,226,190,.35)' });
+        const nameLine = mk('div', { class: 'cs-nameline' });
+        const styleHint = mk('div', { class: 'cs-hint' });
+        const imgStatus = mk('div', { class: 'cs-hint' });
+        const setImgNote = (text) => { imgStatus.textContent = text; };
+        let bannerImg = null, bannerImgSrc = '', lastFontReq = '';
+
+        // What the game will really draw for me.
+        const effective = () => style.enabled
+            ? { ...style }
+            : { ...style, color2: style.color1, banner: 'none', font: 'Arial' };
+
+        const drawBoard = () => {
+            const g = boardCanvas.getContext('2d');
+            if (!g) return;
+            const eff = effective();
+            if (style.enabled && style.font !== lastFontReq) {
+                lastFontReq = style.font;
+                window.__squadStyle.loadFont(style.font);
+                if (document.fonts && document.fonts.load) document.fonts.load('bold 16px "' + style.font + '"').then(drawBoard, () => {});
+            }
+            if (eff.banner === 'image' && eff.image && eff.image !== bannerImgSrc) {
+                bannerImgSrc = eff.image;
+                bannerImg = new Image();
+                bannerImg.onload = drawBoard;
+                bannerImg.src = eff.image;
+            }
+            const img = bannerImg && bannerImg.complete && bannerImg.naturalWidth ? bannerImg : undefined;
+            g.setTransform(2, 0, 0, 2, 0, 0);
+            g.fillStyle = '#050b10'; g.fillRect(0, 0, BW, BH);
+            const paint = (y, rank, name, score, badge, mine) => {
+                const bg = g.createLinearGradient(0, 0, BW, 0);
+                bg.addColorStop(0, 'rgba(20,60,55,.94)'); bg.addColorStop(.45, 'rgba(12,34,36,.94)'); bg.addColorStop(1, 'rgba(7,23,27,.94)');
+                g.fillStyle = bg; g.fillRect(0, y, BW, RH);
+                const banner = mine && eff.banner !== 'none';
+                if (banner) window.__squadStyle.drawBanner(g, 0, y, BW, RH, eff, img);
+                g.textBaseline = 'middle'; g.textAlign = 'left';
+                g.fillStyle = '#8eb5a9'; g.font = '14px Arial'; g.fillText(rank, 10, y + RH / 2);
+                g.fillStyle = badge; g.beginPath(); g.arc(52, y + RH / 2, 7, 0, Math.PI * 2); g.fill();
+                g.font = mine && style.enabled ? 'bold 16px "' + eff.font + '", Arial, sans-serif' : 'bold 16px Arial';
+                const width = g.measureText(name).width;
+                if (mine) {
+                    if (banner) { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(name, 70, y + RH / 2); }
+                    g.fillStyle = window.__squadStyle.textFill(g, 70, width, 'left', eff);
+                    g.shadowColor = eff.color1; g.shadowBlur = glow * 2;
+                } else g.fillStyle = '#e9fff8';
+                g.fillText(name, 70, y + RH / 2);
+                g.shadowBlur = 0; g.shadowColor = 'rgba(0,0,0,0)';
+                g.fillStyle = '#d9fff3'; g.font = '14px Arial'; g.textAlign = 'right'; g.fillText(score, BW - 12, y + RH / 2);
+            };
+            paint(2, '1.', ownName(), '12400', '#1fd39b', true);
+            paint(40, '2.', 'Ally', '9800', '#66ccff', false);
+        };
+
+        const stylePreview = () => {
+            drawBoard();
+            nameLine.replaceChildren(nameSpan(ownName() + ':', true), mk('span', { text: ' Meet at the sun!' }));
+            if (glow > 0) nameLine.firstChild.style.textShadow = style.enabled ? 'none' : '0 0 ' + glow / 2 + 'px ' + style.color1;
+            styleHint.textContent = style.enabled
+                ? 'Gradient, font and banner are visible to other client users.'
+                : 'Advanced style is off: you see one colour with glow. Others only see your normal name.';
+        };
+
+        // ---- Banner picture: validated, cropped to 640x80 and stored as WebP ----
+        const fileInput = mk('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
+        fileInput.addEventListener('change', () => {
+            const file = fileInput.files && fileInput.files[0];
+            fileInput.value = '';
+            if (!file) return;
+            if (file.size > IMG_MAX_BYTES || !/^image\/(jpeg|png|webp)$/.test(file.type)) { setImgNote('Choose a PNG, JPEG or WebP up to 2 MB.'); return; }
+            imagePending = true;
+            setImgNote('Processing picture…');
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                URL.revokeObjectURL(url);
+                imagePending = false;
+                if (img.naturalWidth > 4096 || img.naturalHeight > 4096) { setImgNote('Maximum dimensions: 4096 × 4096.'); return; }
+                const bw = 640, bh = 80;
+                const canvas = document.createElement('canvas');
+                canvas.width = bw; canvas.height = bh;
+                const g = canvas.getContext('2d');
+                const scale = Math.max(bw / img.naturalWidth, bh / img.naturalHeight);
+                const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+                g.drawImage(img, (bw - dw) / 2, (bh - dh) / 2, dw, dh);
+                let data = canvas.toDataURL('image/webp', 0.82);
+                if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.85);
+                style.image = data;
+                style.banner = 'image';
+                setImgNote('Picture ready (centre-cropped to 8:1, ' + Math.round(data.length / 1024) + ' KB).');
+                syncAll();
+                styleChanged();
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); imagePending = false; setImgNote('Could not load this picture.'); };
+            img.src = url;
+        });
+
+        const chips = BANNER_TYPES.map(([id, label]) => {
+            const chip = mk('button', {
+                type: 'button', class: 'cs-chip', text: label, 'aria-pressed': 'false',
+                onclick: () => {
+                    if (id === 'image' && !style.image) { fileInput.click(); return; }
+                    style.banner = id; syncAll(); styleChanged();
+                }
+            });
+            chip.dataset.id = id;
+            return chip;
+        });
+        reg(() => chips.forEach((chip) => {
+            const on = chip.dataset.id === style.banner;
+            chip.classList.toggle('active', on);
+            chip.setAttribute('aria-pressed', String(on));
+        }));
+
+        // ---- Font picker: grouped, searchable, each font shown in itself (loaded lazily) ----
+        const fontBtnLabel = mk('span');
+        const fontBtn = mk('button', { type: 'button', class: 'cs-btn cs-fontbtn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' }, fontBtnLabel, mk('span', { text: '▾' }));
+        const fontSearch = mk('input', { type: 'text', class: 'cs-search', placeholder: 'Search fonts…', autocomplete: 'off' });
+        const fontList = mk('div', { class: 'cs-poplist', role: 'listbox' });
+        const fontPop = mk('div', { class: 'cs-pop', hidden: true }, fontSearch, fontList);
+        const fontIO = 'IntersectionObserver' in window
+            ? new IntersectionObserver((entries) => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting) continue;
+                    window.__squadStyle.loadFont(entry.target.dataset.font);
+                    fontIO.unobserve(entry.target);
+                }
+            }, { root: fontList })
+            : null;
+        reg(() => {
+            fontBtnLabel.textContent = style.font;
+            fontBtnLabel.style.fontFamily = '"' + style.font + '",sans-serif';
+            window.__squadStyle.loadFont(style.font);
+        });
+
+        const closePop = () => { popOpen = false; fontPop.hidden = true; fontBtn.setAttribute('aria-expanded', 'false'); };
+        const pickFont = (name) => {
+            style.font = name;
+            window.__squadStyle.loadFont(name);
+            closePop(); syncAll(); styleChanged();
+        };
+        const renderFonts = () => {
+            const q = fontSearch.value.trim().toLowerCase();
+            if (fontIO) fontIO.disconnect();
+            fontList.replaceChildren();
+            const known = new Set(FONT_GROUPS.flatMap(([, list]) => list));
+            const groups = FONT_GROUPS.map(([title, list]) => [title, list.filter((f) => fonts.includes(f))]);
+            const rest = fonts.filter((f) => !known.has(f));
+            if (rest.length) groups.push(['Other', rest]);
+            let first = '';
+            for (const [title, list] of groups) {
+                const shown = list.filter((f) => f.toLowerCase().includes(q));
+                if (!shown.length) continue;
+                fontList.append(mk('div', { class: 'cs-fontgrp', text: title }));
+                for (const f of shown) {
+                    const item = mk('button', {
+                        type: 'button', role: 'option', text: f,
+                        class: 'cs-fontitem' + (f === style.font ? ' active' : ''),
+                        style: 'font-family:"' + f + '",sans-serif',
+                        onclick: () => pickFont(f)
+                    });
+                    item.dataset.font = f;
+                    first = first || f;
+                    if (fontIO) fontIO.observe(item); else window.__squadStyle.loadFont(f);
+                    fontList.append(item);
+                }
+            }
+            if (!first) fontList.append(mk('div', { class: 'cs-hint', text: 'No font found.' }));
+            fontSearch.dataset.first = first;
+        };
+        const openPop = () => {
+            popOpen = true; fontPop.hidden = false;
+            fontBtn.setAttribute('aria-expanded', 'true');
+            fontSearch.value = '';
+            renderFonts();
+            fontSearch.focus();
+            const active = fontList.querySelector('.active');
+            if (active) active.scrollIntoView({ block: 'center' });
+        };
+        fontBtn.addEventListener('click', () => (popOpen ? closePop() : openPop()));
+        fontSearch.addEventListener('input', renderFonts);
+        fontSearch.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && fontSearch.dataset.first) { e.preventDefault(); pickFont(fontSearch.dataset.first); }
+        });
+        const fontField = mk('div', { style: 'margin:8px 0' }, mk('div', { class: 'cs-lbl', text: 'Font', style: 'margin-bottom:4px' }), fontBtn, fontPop);
+
+        const secondRow = row('Second color', colorInput(() => color2Memory, (v) => { color2Memory = v; styleChanged(); }));
+        reg(() => { secondRow.hidden = !gradientOn; });
+        const advGroup = mk('div', { class: 'cs-adv' },
+            row('Gradient', toggle(() => gradientOn, (v) => { gradientOn = v; syncAll(); styleChanged(); })),
+            secondRow,
+            fontField,
+            mk('div', { class: 'cs-sec-title', text: 'Banner (leaderboard)', style: 'margin-top:12px' }),
+            mk('div', { class: 'cs-chips' }, ...chips),
+            row('Accent color', colorInput(() => style.accent, (v) => { style.accent = v; styleChanged(); })),
+            row('Banner opacity', range(10, 100, 5, () => Math.round((Number.isFinite(style.opacity) ? style.opacity : 0.75) * 100), (v) => { style.opacity = v / 100; styleChanged(); }, (v) => v + '%')),
+            row('Picture', mk('span', { style: 'display:flex;gap:6px' },
+                button('Choose…', () => fileInput.click(), 'small'),
+                button('Remove', () => { style.image = ''; if (style.banner === 'image') style.banner = 'none'; setImgNote(''); syncAll(); styleChanged(); }, 'small'),
+                fileInput)),
+            imgStatus);
+        reg(() => { advGroup.hidden = !style.enabled; });
+
+        const stylePane = [
+            section('Preview', boardCanvas, nameLine, styleHint),
+            section('Name color',
+                row('Color', colorInput(() => style.color1, (v) => { style.color1 = v; styleChanged(); })),
+                row('Glow', range(0, 30, 1, () => glow, (v) => { glow = v; styleChanged(); }, (v) => (v === 0 ? 'off' : String(v)))),
+                mk('div', { class: 'cs-hint', text: 'Used for your name in the game, on the leaderboard and in chat.' })),
+            section('Advanced style',
+                row('Enable advanced style', toggle(() => style.enabled, (v) => { style.enabled = v; syncAll(); styleChanged(); })),
+                mk('div', { class: 'cs-hint', text: 'Gradient, font and banner. Shared with other verified client users.' }),
+                advGroup),
+            mk('div', { class: 'cs-btns' }, button('Reset name style', () => {
+                style = { ...STYLE_DEFAULTS }; glow = DEFAULT_GLOW; gradientOn = true; color2Memory = STYLE_DEFAULTS.color2;
+                setImgNote(''); syncAll(); styleChanged();
+            }))
+        ];
+
+        // =====================================================
+        // TAB: Shortcuts
+        // =====================================================
+        const keyNote = mk('div', { class: 'cs-hint' });
+        const verifyHint = mk('div', { class: 'cs-hint' });
+        const keyButtons = {}, keyWarns = {};
+        const refreshKeys = () => {
+            for (const [type] of ALERT_LABELS) {
+                const code = keys[type];
+                const capturing = shortcutCapture === type;
+                keyButtons[type].textContent = capturing ? 'Press a key…' : code ? keyName(code) : 'Not assigned';
+                keyButtons[type].title = code || '';
+                keyButtons[type].classList.toggle('capturing', capturing);
+                keyWarns[type].textContent = code && GAME_KEY_CODES.test(code) ? '⚠ ' + keyName(code) + ' is often used by the game and may conflict.' : '';
+            }
+        };
+        const cancelCapture = () => { if (shortcutCapture) { shortcutCapture = null; refreshKeys(); } };
+        const keyRows = ALERT_LABELS.map(([type, label]) => {
+            const keyBtn = mk('button', { type: 'button', class: 'cs-btn cs-key' });
+            keyBtn.addEventListener('click', () => { keyNote.textContent = ''; shortcutCapture = type; refreshKeys(); keyBtn.focus(); });
+            keyButtons[type] = keyBtn;
+            keyWarns[type] = mk('div', { class: 'cs-warn' });
+            return mk('div', null,
+                mk('div', { class: 'cs-row' }, mk('span', { class: 'cs-lbl', text: label }),
+                    mk('span', { style: 'display:flex;gap:6px' },
+                        keyBtn,
+                        button('✕', () => { delete keys[type]; cancelCapture(); refreshKeys(); updateDirty(); }, 'small', 'Clear'),
+                        button('Test', () => showSquadAlert({ type, username: getUsername(), message: label }), 'small', 'Show this alert locally'))),
+                keyWarns[type]);
+        });
+        reg(() => {
+            refreshKeys();
+            verifyHint.textContent = state.verified ? 'Alerts are sent to your verified squad.' : '⚠ Not verified – use /verify CODE in the chat before alerts can be sent.';
+        });
+        const keysPane = [
+            section('Squad alert shortcuts',
+                mk('div', { class: 'cs-hint', text: 'Click a button, then press a key. Escape cancels, Backspace clears. Shortcuts only fire while no text field is focused.' }),
+                verifyHint, keyNote, ...keyRows),
+            mk('div', { class: 'cs-btns' }, button('Clear all shortcuts', () => { keys = {}; cancelCapture(); refreshKeys(); updateDirty(); }))
+        ];
+
+        // =====================================================
+        // TAB: Backup
+        // =====================================================
+        const cleanStyle = (raw) => {
+            const r = raw && typeof raw === 'object' ? raw : {};
+            const d = STYLE_DEFAULTS;
+            const op = Number(r.opacity);
+            const out = {
+                enabled: r.enabled === true,
+                color1: HEX_COLOR.test(r.color1) ? r.color1 : d.color1,
+                color2: HEX_COLOR.test(r.color2) ? r.color2 : d.color2,
+                accent: HEX_COLOR.test(r.accent) ? r.accent : d.accent,
+                font: fonts.includes(r.font) ? r.font : d.font,
+                banner: BANNER_TYPES.some(([id]) => id === r.banner) ? r.banner : 'none',
+                image: typeof r.image === 'string' && r.image.length < 1500000 && STYLE_IMAGE_RE.test(r.image) ? r.image : '',
+                opacity: Number.isFinite(op) ? Math.min(1, Math.max(0.1, op)) : d.opacity
+            };
+            if (out.banner === 'image' && !out.image) out.banner = 'none';
+            return out;
+        };
+        const box = mk('textarea', {
+            class: 'cs-text', rows: 9, spellcheck: 'false',
+            placeholder: 'Exported settings appear here. Paste settings here and press Import.',
+            style: 'width:100%;resize:vertical;font-family:monospace;font-size:11px'
+        });
+        const backupNote = mk('div', { class: 'cs-hint' });
+        const exportAll = async () => {
+            const data = JSON.stringify({ v: 2, chat, style, glow, shortcuts: cleanKeys(keys) }, null, 2);
+            box.value = data;
+            try { await navigator.clipboard.writeText(data); backupNote.textContent = '✅ Copied to the clipboard.'; }
+            catch (_) { box.select(); backupNote.textContent = 'Copy the text above manually.'; }
+        };
+        const importAll = () => {
+            let parsed;
+            try { parsed = JSON.parse(box.value); } catch (_) { backupNote.textContent = '❌ That is not valid JSON.'; return; }
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) { backupNote.textContent = '❌ Unexpected format.'; return; }
+            if (parsed.chat && typeof parsed.chat === 'object') chat = sanitizeSettings(parsed.chat);
+            if (parsed.style && typeof parsed.style === 'object') {
+                style = cleanStyle(parsed.style);
+                gradientOn = style.color1.toLowerCase() !== style.color2.toLowerCase();
+                color2Memory = gradientOn ? style.color2 : STYLE_DEFAULTS.color2;
+            }
+            if (Number.isFinite(Number(parsed.glow))) glow = Math.min(30, Math.max(0, Math.round(Number(parsed.glow))));
+            if (parsed.shortcuts && typeof parsed.shortcuts === 'object') {
+                keys = {};
+                const used = new Set();
+                for (const t of alertTypes) {
+                    const code = parsed.shortcuts[t];
+                    if (typeof code === 'string' && /^[A-Za-z0-9]{1,20}$/.test(code) && !RESERVED_KEYS.test(code) && !used.has(code)) { keys[t] = code; used.add(code); }
+                }
+            }
+            syncAll(); styleChanged(); applyChat();
+            backupNote.textContent = '✅ Imported – press Save to keep it.';
+        };
+        const resetAll = () => {
+            if (!confirm('Reset chat, name style and shortcuts to their defaults?')) return;
+            chat = defaultSettings(); style = { ...STYLE_DEFAULTS }; keys = {}; glow = DEFAULT_GLOW;
+            gradientOn = true; color2Memory = STYLE_DEFAULTS.color2;
+            setImgNote(''); cancelCapture();
+            syncAll(); styleChanged(); applyChat();
+            backupNote.textContent = 'Everything reset – press Save to keep it.';
+        };
+        const dataPane = [
+            section('Export / import',
+                mk('div', { class: 'cs-hint', text: 'Chat settings, name colour, glow, style (incl. banner picture) and shortcuts as one JSON text.' }),
+                box,
+                mk('div', { class: 'cs-btns' }, button('Export & copy', exportAll), button('Import', importAll)),
+                backupNote),
+            section('Danger zone', mk('div', { class: 'cs-btns' }, button('Reset everything', resetAll, 'danger')))
+        ];
+
+        // =====================================================
+        // Assembly
+        // =====================================================
+        const paneContent = { chat: chatPane, style: stylePane, keys: keysPane, data: dataPane };
+        const tabButtons = {}, panes = {};
+        const selectTab = (id) => {
+            lastSettingsTab = id;
+            cancelCapture();
+            for (const [tid] of SETTINGS_TABS) {
+                const on = tid === id;
+                tabButtons[tid].classList.toggle('active', on);
+                tabButtons[tid].setAttribute('aria-selected', String(on));
+                tabButtons[tid].tabIndex = on ? 0 : -1;
+                panes[tid].hidden = !on;
+            }
+            if (id !== 'style') closePop(); else drawBoard();
+        };
+        for (const [id, label] of SETTINGS_TABS) {
+            tabButtons[id] = mk('button', { type: 'button', class: 'cs-tab', role: 'tab', id: 'cs-tab-' + id, text: label, onclick: () => selectTab(id) });
+            panes[id] = mk('div', { class: 'cs-pane', role: 'tabpanel', 'aria-labelledby': 'cs-tab-' + id }, ...paneContent[id]);
+        }
+        const tabList = mk('div', { class: 'cs-tabs', role: 'tablist' }, ...Object.values(tabButtons));
+        tabList.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            const ids = SETTINGS_TABS.map(([id]) => id);
+            const next = ids[(ids.indexOf(lastSettingsTab) + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length];
+            selectTab(next);
+            tabButtons[next].focus();
+            e.preventDefault();
+        });
+
+        const closeBtn = mk('button', { type: 'button', class: 'cs-x', title: 'Close (Esc)', 'aria-label': 'Close', text: '✕', onclick: () => close() });
+        const win = mk('div', { id: 'chat-settings-window', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cs-title', tabindex: '-1' },
+            mk('div', { class: 'cs-head' },
+                mk('div', { class: 'cs-title', id: 'cs-title', text: 'ANONYMOUS' }),
+                mk('div', { class: 'cs-sub', text: 'Settings' }),
+                closeBtn),
+            tabList,
+            mk('div', { class: 'cs-body' }, ...Object.values(panes)),
+            mk('div', { class: 'cs-foot' }, dirtyNote, mk('span', { style: 'flex:1' }), button('Close', () => close()), saveBtn));
+        const overlay = mk('div', { id: 'chat-settings-overlay' }, win);
+
+        // ---- Save / close ----
+        const save = () => {
+            if (imagePending) { selectTab('style'); setImgNote('Still processing the picture – try again in a moment.'); return; }
+            if (style.banner === 'image' && !style.image) style.banner = 'none';
+            normColors();
+            chat = sanitizeSettings(chat);
+            chat.nameColor = style.color1;      // chat name colour = the one name colour
+            saveSettings(chat);
+            state.settings = chat;
+            applySettings(chat);
+            storageSet(SQUAD_SHORTCUTS_KEY, JSON.stringify(cleanKeys(keys)));
+            if (bridge) bridge.set({ color: style.color1, glow, enabled: true });
+            let styleSaved = true;
+            try { window.__squadStyle.save({ ...style }); } catch (_) { styleSaved = false; }
+            savedChat = { ...chat };
+            savedKeys = cleanKeys(keys);
+            savedGlow = glow;
+            if (styleSaved) savedStyle = { ...style };
+            if (!styleSaved) {
+                selectTab('style');
+                setImgNote('Could not save the name style. Try a smaller banner image.');
+                addSystemMessage('⚠️ Could not save the name style (storage full?).');
+                updateDirty();
+                return;
+            }
+            addSystemMessage('✅ Settings saved successfully!');
+            close(true);
+        };
+        saveBtn.addEventListener('click', save);
+
+        const onDocKey = (e) => {
+            if (!overlay.isConnected) return;
+            // Capturing a shortcut: nothing may reach the game or other handlers.
+            if (shortcutCapture) {
+                if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;
+                e.preventDefault(); e.stopImmediatePropagation();
+                const type = shortcutCapture;
+                shortcutCapture = null;
+                if (e.code === 'Escape') { /* cancel */ }
+                else if (e.code === 'Backspace' || e.code === 'Delete') delete keys[type];
+                else if (!e.code || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || RESERVED_KEYS.test(e.code)) keyNote.textContent = 'That key is reserved or needs a modifier – pick another one.';
+                else {
+                    for (const other of alertTypes) if (other !== type && keys[other] === e.code) delete keys[other];
+                    keys[type] = e.code;
+                }
+                refreshKeys(); updateDirty();
+                return;
+            }
+            if (e.key === 'Escape') {
+                e.preventDefault(); e.stopPropagation();
+                if (popOpen) closePop(); else close();
+                return;
+            }
+            if (e.key === 'Tab') {
+                const items = [...win.querySelectorAll('button,input,select,textarea')]
+                    .filter((n) => !n.disabled && n.type !== 'file' && n.tabIndex >= 0 && n.offsetParent !== null);
+                if (!items.length) return;
+                const i = items.indexOf(document.activeElement);
+                if (e.shiftKey && i <= 0) { e.preventDefault(); items[items.length - 1].focus(); }
+                else if (!e.shiftKey && (i === -1 || i === items.length - 1)) { e.preventDefault(); items[0].focus(); }
+            }
+        };
+
+        const close = (force) => {
+            if (!force && isDirty() && !confirm('Discard unsaved changes?')) return;
+            document.removeEventListener('keydown', onDocKey, true);
+            if (fontIO) fontIO.disconnect();
+            shortcutCapture = null;
+            closeSettingsWindow = null;
+            state.settings = savedChat;     // drops any unsaved live preview
+            overlay.remove();
+            applySettings(state.settings);
+        };
+
+        // Keys typed inside the window must not reach the game.
+        ['keydown', 'keyup', 'keypress'].forEach((t) => overlay.addEventListener(t, (e) => e.stopPropagation()));
+        let downOnBackdrop = false;
+        overlay.addEventListener('mousedown', (e) => { downOnBackdrop = e.target === overlay; });
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay && downOnBackdrop) { close(); return; }
+            if (popOpen && !fontPop.contains(e.target) && !fontBtn.contains(e.target)) closePop();
+        });
+
+        document.body.appendChild(overlay);
+        document.addEventListener('keydown', onDocKey, true);
+        closeSettingsWindow = close;
+
+        syncAll();
+        chatPreview();
+        stylePreview();
+        updateDirty();
+        selectTab(lastSettingsTab);
+        win.focus();
+    }
+
+    // Lets the ANONYMOUS panel (module 1) open this window, also from the menu.
+    window.__openAnonSettings = (tab) => {
+        if (tab && SETTINGS_TABS.some(([id]) => id === tab)) lastSettingsTab = tab;
+        if (!document.body) return;
+        if ($('chat-settings-overlay') && closeSettingsWindow) return;
+        openSettingsWindow();
+    };
 
     // ===================== START / STOP =====================
     function startChat() {
