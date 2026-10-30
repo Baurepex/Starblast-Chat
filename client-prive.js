@@ -3280,7 +3280,7 @@ CanvasRenderingContext2D.prototype.fill = function(...args) {
 box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:188px;box-sizing:border-box;background:transparent;border:2px solid #00ff88;border-radius:8px;font-family:Arial,sans-serif;z-index:9998;display:flex;flex-direction:column;transition:opacity 0.2s ease;opacity:0.75;pointer-events:none';
         const header = document.createElement('div');
         header.id = 'chat-header';
-        header.style.cssText = 'color:#00ff88;font-size:14px;font-weight:bold;padding:4px 8px;text-shadow:2px 2px 4px black;display:flex;justify-content:space-between;align-items:center';
+        header.style.cssText = 'color:#00ff88;font-size:12px;font-weight:bold;padding:4px 8px;text-shadow:2px 2px 4px black;display:flex;justify-content:space-between;align-items:center';
 
         const headerText = document.createElement('span');
         headerText.id = 'chat-header-text';
