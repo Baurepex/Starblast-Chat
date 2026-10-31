@@ -520,6 +520,16 @@
         "shipColor": "96",
         "lastNickname": "f<AWGGG"
       }
+    },
+    {
+      "name": "2 vs ALL",
+      "preset": {
+        "badge": "http://starblast.io/ecp/sdcchamp.png",
+        "finish": "alloy",
+        "laser": "0",
+        "shipColor": "180",
+        "lastNickname": "2 vs ALL"
+      }
     }
   ]
 }
