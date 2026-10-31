@@ -199,7 +199,7 @@ window.__squadStyle = (() => {
         return gradient;
     }
     // Paints a translucent banner over a scoreboard row. Never fully covers the row.
-    function drawBanner(ctx, left, top, width, height, style, image) {
+    function drawBanner(ctx, left, top, width, height, style, image, radius) {
         const kind = style && style.banner;
         if (!kind || kind === 'none' || !(width > 0) || !(height > 0)) return;
         const a = HEX6.test(style.accent) ? style.accent : '#00ff88';
@@ -213,7 +213,10 @@ window.__squadStyle = (() => {
         };
         ctx.save();
         try {
-            ctx.beginPath(); ctx.rect(left, top, width, height); ctx.clip();
+            ctx.beginPath();
+            const _r = Math.max(0, Math.min(radius || 0, width / 2, height / 2));
+            if (_r > 0 && ctx.roundRect) ctx.roundRect(left, top, width, height, _r); else ctx.rect(left, top, width, height);
+            ctx.clip();
             ctx.globalAlpha = opacity; ctx.shadowBlur = 0; ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.lineWidth = 1;
             const sweep = (strength) => {
                 ctx.fillStyle = horizontal(left, right, [[0, rgba(a, strength)], [.55, rgba(a, strength * .35)], [1, rgba(a, 0)]]);
@@ -946,11 +949,22 @@ window.__squadStyle = (() => {
         let paintingBanner = false;
         // Both the survival scoreboard and TeamBoard paint the row before its
         // icons and name. Capture those exact game coordinates for this context.
-        proto.fillRect = function (x, y, width, height) {
-            if (!paintingBanner && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && width >= 50 && height >= 4 && width > height * 3 && height < this.canvas.height / 3) {
-                boardRows.set(this, {x, y, width, height, images:[]});
+        const origClear = proto.clearRect;
+        // This build's scoreboard paints each row as a rounded bar via clearRect
+        // + roundRect (under a translate), not a flat fillRect. Capture the row
+        // from EITHER call so the banner lands on the real bar, with its radius.
+        const captureRow = function (self, x, y, width, height) {
+            if (!paintingBanner && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && width >= 50 && height >= 4 && width > height * 3 && height < self.canvas.height / 3) {
+                boardRows.set(self, {x, y, width, height, radius: height * 0.1, images:[]});
             }
+        };
+        proto.fillRect = function (x, y, width, height) {
+            captureRow(this, x, y, width, height);
             return origRect.apply(this, arguments);
+        };
+        proto.clearRect = function (x, y, width, height) {
+            captureRow(this, x, y, width, height);
+            return origClear.apply(this, arguments);
         };
         proto.drawImage = function (...args) {
             const row = !paintingBanner && boardRows.get(this);
@@ -1015,7 +1029,7 @@ window.__squadStyle = (() => {
                     if (hasBanner) {
                         paintingBanner = true;
                         try {
-                            window.__squadStyle.drawBanner(this, row.x, row.y, row.width, row.height, style);
+                            window.__squadStyle.drawBanner(this, row.x, row.y, row.width, row.height, style, undefined, row.radius);
                             // The game draws badge and ship icon before the name; put them back on top.
                             for (const image of row.images) { this.globalAlpha = image.alpha; origImage.apply(this, image.args); }
                             this.globalAlpha = 1;
@@ -3895,7 +3909,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
                 bg.addColorStop(0, 'rgba(20,60,55,.94)'); bg.addColorStop(.45, 'rgba(12,34,36,.94)'); bg.addColorStop(1, 'rgba(7,23,27,.94)');
                 g.fillStyle = bg; g.fillRect(0, y, BW, RH);
                 const banner = mine && eff.banner !== 'none';
-                if (banner) window.__squadStyle.drawBanner(g, 0, y, BW, RH, eff, img);
+                if (banner) window.__squadStyle.drawBanner(g, 0, y, BW, RH, eff, img, RH * 0.1);
                 g.textBaseline = 'middle'; g.textAlign = 'left';
                 g.fillStyle = '#8eb5a9'; g.font = '14px Arial'; g.fillText(rank, 10, y + RH / 2);
                 g.fillStyle = badge; g.beginPath(); g.arc(52, y + RH / 2, 7, 0, Math.PI * 2); g.fill();
