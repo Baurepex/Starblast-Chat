@@ -1025,13 +1025,28 @@ window.__squadStyle = (() => {
                     const x = Number(rest[0]) || 0, y = Number(rest[1]) || 0;
                     const px = (this.font.match(/[\d.]+(?:px|pt)/) || ['14px'])[0];
                     const row = boardRows.get(this);
-                    const hasBanner = !!row && style.banner && style.banner !== 'none' && x >= row.x && x < row.x + row.width && y >= row.y && y <= row.y + row.height;
+                    // The leaderboard draws its row backgrounds via roundRect, so a captured
+                    // fillRect is unreliable (it grabs an animated score bar). Like the Foxie
+                    // client: trust the captured row only when it lines up with the name,
+                    // otherwise derive the row box from the name position + font size + the
+                    // full (un-scaled) canvas width. Gate on a rank row so the own-ship HUD
+                    // widget never gets a banner.
+                    const onBoard = this.canvas === window.__squadBoardCanvas || !!row;
+                    const hasBanner = onBoard && !!rank && style.banner && style.banner !== 'none';
                     if (hasBanner) {
+                        const fs = parseFloat(px) || 14;
+                        const sx = (this.getTransform ? (this.getTransform().a || 1) : 1);
+                        let bx, by, bw, bh;
+                        if (row && Math.abs(row.y + row.height / 2 - y) < row.height) {
+                            bx = row.x; by = row.y; bw = row.width; bh = row.height;
+                        } else {
+                            bx = 2; by = y - fs * 0.9; bw = this.canvas.width / sx - 4; bh = fs * 1.5;
+                        }
                         paintingBanner = true;
                         try {
-                            window.__squadStyle.drawBanner(this, row.x, row.y, row.width, row.height, style, undefined, row.radius);
+                            window.__squadStyle.drawBanner(this, bx, by, bw, bh, style, undefined, bh * 0.1);
                             // The game draws badge and ship icon before the name; put them back on top.
-                            for (const image of row.images) { this.globalAlpha = image.alpha; origImage.apply(this, image.args); }
+                            if (row) for (const image of row.images) { this.globalAlpha = image.alpha; origImage.apply(this, image.args); }
                             this.globalAlpha = 1;
                         } finally { paintingBanner = false; }
                     }
