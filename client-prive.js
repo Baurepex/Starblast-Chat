@@ -947,24 +947,17 @@ window.__squadStyle = (() => {
         const origRect = proto.fillRect, origImage = proto.drawImage;
         const boardRows = new WeakMap();
         let paintingBanner = false;
-        // Both the survival scoreboard and TeamBoard paint the row before its
-        // icons and name. Capture those exact game coordinates for this context.
-        const origClear = proto.clearRect;
-        // This build's scoreboard paints each row as a rounded bar via clearRect
-        // + roundRect (under a translate), not a flat fillRect. Capture the row
-        // from EITHER call so the banner lands on the real bar, with its radius.
+        // The real row BACKGROUND is a big rect filled with a GRADIENT; the solid-
+        // colour score/progress bars are skipped (Foxie's discriminator) so the
+        // banner lands on the row itself, never on a narrow score bar.
         const captureRow = function (self, x, y, width, height) {
-            if (!paintingBanner && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && width >= 50 && height >= 4 && width > height * 3 && height < self.canvas.height / 3) {
-                boardRows.set(self, {x, y, width, height, radius: height * 0.1, images:[]});
+            if (!paintingBanner && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && width > 50 && height > 50 && typeof self.fillStyle !== 'string') {
+                boardRows.set(self, {x, y, width, height, radius: height * 0.1, images: []});
             }
         };
         proto.fillRect = function (x, y, width, height) {
             captureRow(this, x, y, width, height);
             return origRect.apply(this, arguments);
-        };
-        proto.clearRect = function (x, y, width, height) {
-            captureRow(this, x, y, width, height);
-            return origClear.apply(this, arguments);
         };
         proto.drawImage = function (...args) {
             const row = !paintingBanner && boardRows.get(this);
