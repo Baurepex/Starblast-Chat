@@ -530,6 +530,16 @@
         "shipColor": "180",
         "lastNickname": "2 vs ALL"
       }
+    },
+    {
+      "name": "ECP - Ꞧ†ԱꞨꞭȺꞤ (2)",
+      "preset": {
+        "badge": "pirate",
+        "finish": "gold",
+        "laser": "3",
+        "shipColor": "240",
+        "lastNickname": "Ꞧ†ԱꞨꞭȺꞤ"
+      }
     }
   ]
 }
