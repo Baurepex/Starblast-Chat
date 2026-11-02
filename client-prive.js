@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anon Client
 // @namespace    Anonymous
-// @version      1.0
+// @version      1.2
 // @description  Have fun
 // @author       Xixioso, Hiraeth
 // @license
@@ -131,33 +131,69 @@ window.__squadStyle = (() => {
     const key = 'squadNameStyle1';
     const googleFonts = ['Exo 2','Orbitron','Bebas Neue','Press Start 2P','Monoton','Faster One','Bungee Shade','Rubik Glitch','Cinzel','Righteous','Nosifer','Black Ops One','Creepster','Butcherman','Pirata One','UnifrakturCook','Metal Mania','Great Vibes','Sacramento','Dancing Script','Pacifico','Lobster','Bangers','Luckiest Guy','Fredoka One','Permanent Marker','Wallpoet','Aldrich','Jura','Zen Dots','Tilt Warp','Rubik Wet Paint','Rubik Iso','Rubik Spray Paint','Rubik Vinyl','Bungee Inline','Bungee Spice','Fascinate','Frijole','Trade Winds'];
     const fonts = ['Arial','Georgia','Verdana','Courier New','Trebuchet MS','Impact', ...googleFonts];
-    const loadedFonts = new Set();
+    // Resolves once the font's stylesheet is in (or failed / timed out), never rejects.
+    const fontPromises = new Map();
     function loadFont(font) {
-        if (!googleFonts.includes(font) || loadedFonts.has(font)) return;
-        loadedFonts.add(font);
-        const link = document.createElement('link'); link.rel = 'stylesheet';
-        const weight = font === 'UnifrakturCook' ? ':wght@700' : '';
-        link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(font).replace(/%20/g, '+') + weight + '&display=swap';
-        (document.head || document.documentElement).appendChild(link);
+        if (!googleFonts.includes(font)) return Promise.resolve();
+        if (fontPromises.has(font)) return fontPromises.get(font);
+        const promise = new Promise(resolve => {
+            const link = document.createElement('link'); link.rel = 'stylesheet';
+            const weight = font === 'UnifrakturCook' ? ':wght@700' : '';
+            link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(font).replace(/%20/g, '+') + weight + '&display=swap';
+            link.onload = () => resolve();
+            link.onerror = () => resolve();
+            (document.head || document.documentElement).appendChild(link);
+            setTimeout(resolve, 8000);
+        });
+        fontPromises.set(font, promise);
+        return promise;
     }
-    const defaults = { enabled: false, color1: '#00ff88', color2: '#66ccff', accent: '#00ff88', font: 'Arial', banner: 'none', image: '', opacity:0.75 };
-    const remote = new Map(), images = new Map();
+    // Resolves when the font can really be drawn on a canvas (stylesheet loaded AND font file fetched).
+    function fontReady(font) {
+        return loadFont(font)
+            .then(() => (document.fonts && document.fonts.load ? document.fonts.load('bold 16px "' + font + '"') : null))
+            .catch(() => {});
+    }
+    const HEX6 = /^#[0-9a-fA-F]{6}$/;
+    const defaults = { enabled: false, color1: '#60fbc7', color2: '#66ccff', font: 'Arial', angle: 0, glow: 22, glowColor: '#60fbc7', outline: false };
+    // Validates every field. The font 'game' (= keep the game's own font) is only accepted for styles
+    // received from other players: it is how a plain colour + glow name is shared.
+    function clean(raw, remoteStyle) {
+        const r = raw && typeof raw === 'object' ? raw : {};
+        const angle = Number(r.angle), glow = Number(r.glow);
+        return {
+            enabled: r.enabled === true,
+            color1: HEX6.test(r.color1) ? r.color1 : defaults.color1,
+            color2: HEX6.test(r.color2) ? r.color2 : defaults.color2,
+            font: fonts.includes(r.font) || (remoteStyle && r.font === 'game') ? r.font : defaults.font,
+            angle: Number.isFinite(angle) ? ((Math.round(angle) % 360) + 360) % 360 : defaults.angle,
+            glow: Number.isFinite(glow) ? Math.min(30, Math.max(0, Math.round(glow))) : defaults.glow,
+            glowColor: HEX6.test(r.glowColor) ? r.glowColor : (HEX6.test(r.color1) ? r.color1 : defaults.glowColor),
+            outline: r.outline === true
+        };
+    }
+    const remote = new Map();
     let cachedStyle = null;
     function read() {
         if (cachedStyle) return cachedStyle;
-        try { cachedStyle = Object.assign({}, defaults, JSON.parse(localStorage.getItem(key) || '{}')); }
-        catch (_) { cachedStyle = { ...defaults }; }
+        try { cachedStyle = clean(JSON.parse(localStorage.getItem(key) || '{}')); }
+        catch (_) { cachedStyle = clean({}); }
         return cachedStyle;
     }
     function save(value) {
-        localStorage.setItem(key, JSON.stringify(value));
-        cachedStyle = {...value};
-        loadFont(value.font);
+        const v = clean(value);
+        localStorage.setItem(key, JSON.stringify(v));
+        cachedStyle = v;
+        loadFont(v.font);
         window.dispatchEvent(new Event('squad-style-changed'));
     }
     window.addEventListener('storage', event => { if (event.key === key) cachedStyle = null; });
     function set(data) {
-        if (data && typeof data.id === 'string' && typeof data.name === 'string' && data.style && typeof data.style === 'object') { remote.set(data.id, data); loadFont(data.style.font); }
+        if (data && typeof data.id === 'string' && typeof data.name === 'string' && data.style && typeof data.style === 'object') {
+            const style = clean(data.style, true);
+            remote.set(data.id, { ...data, style });
+            loadFont(style.font);
+        }
     }
     function get(gid, name, own) {
         if (own) return read();
@@ -170,122 +206,43 @@ window.__squadStyle = (() => {
         return matches.length === 1 ? matches[0].style : null;
     }
     function byId(id) { const record = remote.get(id); return record && record.style.enabled ? record.style : null; }
-    function getImage(source) {
-        if (!source) return null;
-        if (!images.has(source)) { const img = new Image(); img.src = source; images.set(source, img); }
-        const img = images.get(source);
-        return img.complete && img.naturalWidth ? img : null;
-    }
+    // Chat / DOM names: CSS gradient (CSS angle = canvas angle + 90deg), glow + outline via drop-shadow.
     function applyElement(element, style) {
         if (!element || !style || !style.enabled) return;
-        element.style.fontFamily = '"' + style.font + '", sans-serif';
-        element.style.backgroundImage = `linear-gradient(90deg, ${style.color1}, ${style.color2})`;
+        if (style.font !== 'game') element.style.fontFamily = '"' + style.font + '", sans-serif';
+        element.style.backgroundImage = `linear-gradient(${(Number(style.angle) || 0) + 90}deg, ${style.color1}, ${style.color2})`;
         element.style.backgroundClip = 'text';
         element.style.webkitBackgroundClip = 'text';
         element.style.color = 'transparent';
+        const parts = [];
+        if (style.glow > 0) parts.push('drop-shadow(0 0 ' + Math.max(1, style.glow / 4) + 'px ' + style.glowColor + ')');
+        if (style.outline) parts.push('drop-shadow(0 0 1px rgba(0,0,0,.9))');
+        element.style.filter = parts.join(' ');
     }
-    // ---- Shared name rendering (used by the game canvas hook AND the settings preview) ----
-    const HEX6 = /^#[0-9a-fA-F]{6}$/;
-    function rgba(color, alpha) {
-        const n = parseInt((HEX6.test(color) ? color : '#00ff88').slice(1), 16);
-        return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + Math.max(0, Math.min(1, alpha)) + ')';
-    }
-    // Gradient across the real text width (fixes single-colour names), respecting textAlign.
-    function textFill(ctx, x, width, align, style) {
-        const w = Math.max(width, 1);
-        const start = align === 'center' ? x - w / 2 : align === 'right' || align === 'end' ? x - w : x;
-        const gradient = ctx.createLinearGradient(start, 0, start + w, 0);
+    // Gradient across the real text box at the chosen angle (0 = left to right, 90 = top to bottom).
+    function textFill(ctx, x, y, width, height, align, style) {
+        const w = Math.max(width, 1), h = Math.max(height, 1);
+        const startX = align === 'center' ? x - w / 2 : align === 'right' || align === 'end' ? x - w : x;
+        const base = ctx.textBaseline;
+        const cy = base === 'middle' ? y
+            : base === 'top' || base === 'hanging' ? y + h / 2
+            : base === 'bottom' || base === 'ideographic' ? y - h / 2
+            : y - h * 0.35;
+        const cx = startX + w / 2;
+        const rad = (Number.isFinite(style.angle) ? style.angle : 0) * Math.PI / 180;
+        const dx = Math.cos(rad), dy = Math.sin(rad);
+        const half = Math.max(0.5, (Math.abs(w * dx) + Math.abs(h * dy)) / 2);
+        const gradient = ctx.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half);
         gradient.addColorStop(0, style.color1); gradient.addColorStop(1, style.color2);
         return gradient;
     }
-    // Paints a translucent banner over a scoreboard row. Never fully covers the row.
-    function drawBanner(ctx, left, top, width, height, style, image, radius) {
-        const kind = style && style.banner;
-        if (!kind || kind === 'none' || !(width > 0) || !(height > 0)) return;
-        const a = HEX6.test(style.accent) ? style.accent : '#00ff88';
-        const b = HEX6.test(style.color2) ? style.color2 : a;
-        const opacity = Number.isFinite(style.opacity) ? Math.max(0.1, Math.min(1, style.opacity)) : 0.75;
-        const right = left + width, bottom = top + height;
-        const horizontal = (x0, x1, stops) => {
-            const g = ctx.createLinearGradient(x0, 0, x1, 0);
-            for (const [at, color] of stops) g.addColorStop(at, color);
-            return g;
-        };
-        ctx.save();
-        try {
-            ctx.beginPath();
-            const _r = Math.max(0, Math.min(radius || 0, width / 2, height / 2));
-            if (_r > 0 && ctx.roundRect) ctx.roundRect(left, top, width, height, _r); else ctx.rect(left, top, width, height);
-            ctx.clip();
-            ctx.globalAlpha = opacity; ctx.shadowBlur = 0; ctx.shadowColor = 'rgba(0,0,0,0)'; ctx.lineWidth = 1;
-            const sweep = (strength) => {
-                ctx.fillStyle = horizontal(left, right, [[0, rgba(a, strength)], [.55, rgba(a, strength * .35)], [1, rgba(a, 0)]]);
-                ctx.fillRect(left, top, width, height);
-            };
-            const underline = () => {
-                ctx.fillStyle = horizontal(left, right, [[0, rgba(a, 1)], [1, rgba(b, 0)]]);
-                ctx.fillRect(left, bottom - 2, width, 2);
-            };
-            switch (kind) {
-                case 'plate':
-                    sweep(.55); underline();
-                    ctx.fillStyle = rgba(a, 1); ctx.fillRect(left, top, Math.max(3, height * .12), height);
-                    break;
-                case 'sweep':
-                    sweep(.8); underline();
-                    break;
-                case 'neon':
-                    ctx.fillStyle = 'rgba(0,8,10,.4)'; ctx.fillRect(left, top, width, height);
-                    sweep(.22);
-                    ctx.strokeStyle = rgba(a, .95); ctx.lineWidth = 2;
-                    ctx.shadowColor = a; ctx.shadowBlur = Math.max(6, height * .5);
-                    ctx.strokeRect(left + 1, top + 1, width - 2, height - 2);
-                    break;
-                case 'chevron': {
-                    const edge = width * .7, slant = height * .6;
-                    ctx.fillStyle = horizontal(left, left + edge, [[0, rgba(a, .8)], [1, rgba(b, .3)]]);
-                    ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left + edge, top);
-                    ctx.lineTo(left + edge - slant, bottom); ctx.lineTo(left, bottom); ctx.closePath(); ctx.fill();
-                    ctx.fillStyle = rgba(b, .55);
-                    ctx.beginPath(); ctx.moveTo(left + edge + 5, top); ctx.lineTo(left + edge + 11, top);
-                    ctx.lineTo(left + edge + 11 - slant, bottom); ctx.lineTo(left + edge + 5 - slant, bottom); ctx.closePath(); ctx.fill();
-                    break;
-                }
-                case 'split': {
-                    const cut = left + width * .58, slant = height * .7;
-                    ctx.fillStyle = horizontal(left, cut, [[0, rgba(a, .7)], [1, rgba(a, .3)]]);
-                    ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(cut + slant, top); ctx.lineTo(cut, bottom); ctx.lineTo(left, bottom); ctx.closePath(); ctx.fill();
-                    ctx.fillStyle = horizontal(cut, right, [[0, rgba(b, .5)], [1, rgba(b, .15)]]);
-                    ctx.beginPath(); ctx.moveTo(cut + slant, top); ctx.lineTo(right, top); ctx.lineTo(right, bottom); ctx.lineTo(cut, bottom); ctx.closePath(); ctx.fill();
-                    ctx.strokeStyle = 'rgba(255,255,255,.55)';
-                    ctx.beginPath(); ctx.moveTo(cut + slant, top); ctx.lineTo(cut, bottom); ctx.stroke();
-                    break;
-                }
-                case 'scan':
-                    sweep(.5);
-                    ctx.fillStyle = rgba(b, .3);
-                    for (let y = top + 1; y < bottom; y += 3) ctx.fillRect(left, y, width, 1);
-                    ctx.fillStyle = rgba(a, .9); ctx.fillRect(left, top, width, 1);
-                    break;
-                case 'image': {
-                    const img = image || getImage(style.image);
-                    if (img) {
-                        const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-                        const cover = Math.max(width / iw, height / ih), dw = iw * cover, dh = ih * cover;
-                        ctx.drawImage(img, left + (width - dw) / 2, top + (height - dh) / 2, dw, dh);
-                        // Darker on the left, where the name is, so text stays readable.
-                        ctx.fillStyle = horizontal(left, right, [[0, 'rgba(0,0,0,.6)'], [1, 'rgba(0,0,0,.12)']]);
-                        ctx.fillRect(left, top, width, height);
-                    } else sweep(.6);
-                    ctx.fillStyle = rgba(a, .9); ctx.fillRect(left, bottom - 2, width, 2);
-                    break;
-                }
-                default: break;
-            }
-        } finally { ctx.restore(); }
-    }
     loadFont(read().font);
-    return { read, save, set, get, byName, byId, getImage, applyElement, loadFont, fonts, drawBanner, textFill, drop: id => remote.delete(id), clear: () => remote.clear() };
+    return {
+        read, save, clean, set, get, byName, byId, applyElement, loadFont, fontReady, fonts, textFill,
+        drop: id => remote.delete(id), clear: () => remote.clear(),
+        // Debug: in the browser console type  __squadStyle.dump()  to see which styles arrived from other players.
+        dump: () => [...remote.values()]
+    };
 })();
 
 // =====================================================================
@@ -328,25 +285,25 @@ window.__squadStyle = (() => {
         try {
             const res = await fetch(
                 `${KEY_SERVER_URL}/special-keys?code=${encodeURIComponent(code)}`
-        );
+            );
 
-        if (!res.ok) {
-            specialKeys = {};
-            return;
+            if (!res.ok) {
+                specialKeys = {};
+                return;
+            }
+
+            const json = await res.json();
+
+            specialKeys =
+                json && json.enabled && json.keys && typeof json.keys === "object"
+                    ? json.keys
+                    : {};
+
+            debug("Special keys:", Object.keys(specialKeys));
+        } catch (_) {
+            // Network error (server asleep): keep the old state
         }
-
-        const json = await res.json();
-
-        specialKeys =
-            json && json.enabled && json.keys && typeof json.keys === "object"
-            ? json.keys
-        : {};
-
-        debug("Special keys:", Object.keys(specialKeys));
-    } catch (_) {
-        // Network error (server asleep): keep the old state
     }
-}
 
     function findSpecialKey(badge) {
         if (typeof badge !== "string") return null;
@@ -381,6 +338,10 @@ window.__squadStyle = (() => {
     const OWN = "\u2064\u200B\u2064";
     const DUP = "\u2062\u200B\u2062";
 
+    // Default look of other client users that have not shared a name style.
+    const OTHER_COLOR = "#ffffff";
+    const OTHER_GLOW = 22;
+
     // The two variation selectors are a local-only encoding of the game id.
     const idMark = id => Number.isInteger(id) && id >= 0 && id <= 255 ? String.fromCharCode(0xfe00 + (id >> 4), 0xfe00 + (id & 15)) : '';
     const idFromText = text => {
@@ -399,13 +360,10 @@ window.__squadStyle = (() => {
     // =========================================================
 
     const cfg = {
-        markerEnabled: true,   // send script marker to others
-        colorEnabled: true,    // color names of other script users
-        color: "#00ff88",      // color of other script users
-        colorSelf: true,       // color own name (independent of the above)
-        colorSelfColor: "#00ff88", // color of own name
-        glowSize: 12,          // glow of other script users (0 = off)
-        glowSelfSize: 12       // glow of own name (0 = off)
+        markerEnabled: true,       // send script marker to others
+        colorSelf: true,           // color own name
+        colorSelfColor: "#60fbc7", // color of own name
+        glowSelfSize: 22           // glow of own name (0 = off)
     };
 
     function loadCfg() {
@@ -416,28 +374,23 @@ window.__squadStyle = (() => {
             if (typeof saved.markerEnabled === "boolean") {
                 cfg.markerEnabled = saved.markerEnabled;
             }
-            cfg.colorEnabled = saved.colorEnabled !== false;
             cfg.colorSelf = saved.colorSelf !== false;
             const clampGlow = v => Math.min(30, Math.max(0, Math.round(v)));
 
-            // Old versions: checkbox "glowEnabled" -> now 0 = off.
-            if (saved.glowEnabled === false) {
-                cfg.glowSize = 0;
+            if (typeof saved.glowSelfSize === "number") {
+                cfg.glowSelfSize = clampGlow(saved.glowSelfSize);
+            } else if (saved.glowEnabled === false) {
+                cfg.glowSelfSize = 0;
             } else if (typeof saved.glowSize === "number") {
-                cfg.glowSize = clampGlow(saved.glowSize);
+                cfg.glowSelfSize = clampGlow(saved.glowSize);
             }
 
-            cfg.glowSelfSize =
-                typeof saved.glowSelfSize === "number"
-                ? clampGlow(saved.glowSelfSize)
-            : cfg.glowSize;
-            if (typeof saved.color === "string") cfg.color = saved.color;
-
             // Old versions only had one shared color.
-            cfg.colorSelfColor =
-                typeof saved.colorSelfColor === "string"
-                ? saved.colorSelfColor
-            : cfg.color;
+            if (typeof saved.colorSelfColor === "string") {
+                cfg.colorSelfColor = saved.colorSelfColor;
+            } else if (typeof saved.color === "string") {
+                cfg.colorSelfColor = saved.color;
+            }
         } catch (_) {}
     }
 
@@ -862,11 +815,7 @@ window.__squadStyle = (() => {
 
             // A name is not an identity: two script users may copy the same
             // name. Keep their game id on every marker and resolve self later.
-            const mark = cfg.colorEnabled || cfg.colorSelf ? MARK : '';
-
-            if (!mark) return text;
-
-            d.player_name = mark + (d.id == null ? '' : idMark(Number(d.id))) + d.player_name;
+            d.player_name = MARK + (d.id == null ? '' : idMark(Number(d.id))) + d.player_name;
 
             return JSON.stringify(pkt);
         } catch (_) {
@@ -876,7 +825,6 @@ window.__squadStyle = (() => {
 
     function wrapEvent(e) {
         if (!e || typeof e.data !== "string") return e;
-        if (!cfg.colorEnabled && !cfg.colorSelf) return e;
 
         const newData = transformIncoming(e.data);
 
@@ -918,7 +866,6 @@ window.__squadStyle = (() => {
     }
 
     const loggedTexts = new Set();
-    const boardHeaders = new Set(['Scoreboard','Scores','Marcador','スコアボード','Rangliste','Placar','Лидеры','Ponttábla','Tabellone','Rezultati ','Puan Tablosu','Tabulka skóre','Tabulka hodnotenia','Papan skor','Scorepaneel','لوحة النتيجة','Bảng điểm','Tabela wyników','לוח נקודות','Poängtavla','Tablou de scor','得分榜','排行榜','Classifica','Xal Cədvəli','กระดานคะแนน','순위','صفحه امتیاز','Πίνακας αποτελεσμάτων']);
 
     function debugLogText(text) {
         if (loggedTexts.has(text) || loggedTexts.size >= 300) return;
@@ -944,36 +891,15 @@ window.__squadStyle = (() => {
         const origFill = proto.fillText;
         const origStroke = proto.strokeText;
         const origMeasure = proto.measureText;
-        const origRect = proto.fillRect, origImage = proto.drawImage;
-        const boardRows = new WeakMap();
-        let paintingBanner = false;
-        // The real row BACKGROUND is a big rect filled with a GRADIENT; the solid-
-        // colour score/progress bars are skipped (Foxie's discriminator) so the
-        // banner lands on the row itself, never on a narrow score bar.
-        const captureRow = function (self, x, y, width, height) {
-            if (!paintingBanner && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && width > 50 && height > 50 && typeof self.fillStyle !== 'string') {
-                boardRows.set(self, {x, y, width, height, radius: height * 0.1, images: []});
-            }
-        };
-        proto.fillRect = function (x, y, width, height) {
-            captureRow(this, x, y, width, height);
-            return origRect.apply(this, arguments);
-        };
-        proto.drawImage = function (...args) {
-            const row = !paintingBanner && boardRows.get(this);
-            if (row) {
-                const offset = args.length === 9 ? 5 : 1;
-                const x = Number(args[offset]), y = Number(args[offset + 1]);
-                const width = args.length === 3 ? Number(args[0].width) : Number(args[offset + 2]);
-                const height = args.length === 3 ? Number(args[0].height) : Number(args[offset + 3]);
-                if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(width) && Number.isFinite(height) && x < row.x + row.width && x + width > row.x && y < row.y + row.height && y + height > row.y && row.images.length < 4) row.images.push({args, alpha:this.globalAlpha});
-            }
-            return origImage.apply(this, args);
-        };
 
         // Runs for every drawn text -> keep the work to a minimum.
         proto.fillText = function (text, ...rest) {
             if (typeof text !== "string") {
+                return origFill.call(this, text, ...rest);
+            }
+
+            // The settings preview draws its own (unsaved) style: never restyle it.
+            if (this.canvas && this.canvas.__anonPreview) {
                 return origFill.call(this, text, ...rest);
             }
 
@@ -987,12 +913,15 @@ window.__squadStyle = (() => {
             const markerIsSelf = markerId !== null && Number.isInteger(window.__squadOwnGid) && markerId === window.__squadOwnGid;
             if (text.includes(MARK)) {
                 out = stripMarks(text);
-                if (markerIsSelf && cfg.colorSelf) {
-                    color = cfg.colorSelfColor;
-                    glow = cfg.glowSelfSize;
-                } else if (!markerIsSelf && cfg.colorEnabled) {
-                    color = cfg.color;
-                    glow = cfg.glowSize;
+                if (markerIsSelf) {
+                    if (cfg.colorSelf) {
+                        color = cfg.colorSelfColor;
+                        glow = cfg.glowSelfSize;
+                    }
+                } else {
+                    // Other client user without a shared style: white with glow.
+                    color = OTHER_COLOR;
+                    glow = OTHER_GLOW;
                 }
             } else if (text.includes(OWN)) {
                 out = stripMarks(text);
@@ -1007,7 +936,6 @@ window.__squadStyle = (() => {
                 glow = cfg.glowSelfSize;
             }
 
-            if (boardHeaders.has(out)) window.__squadBoardCanvas = this.canvas;
             const own = markerIsSelf || text.includes(OWN) || (!text.includes(MARK) && !text.includes(DUP) && isOwnName(text));
             const rank = out.match(/^(\d+\.\s)(.*)$/);
             const name = rank ? rank[2] : out;
@@ -1017,43 +945,19 @@ window.__squadStyle = (() => {
                 try {
                     const x = Number(rest[0]) || 0, y = Number(rest[1]) || 0;
                     const px = (this.font.match(/[\d.]+(?:px|pt)/) || ['14px'])[0];
-                    const row = boardRows.get(this);
-                    // The leaderboard draws its row backgrounds via roundRect, so a captured
-                    // fillRect is unreliable (it grabs an animated score bar). Like the Foxie
-                    // client: trust the captured row only when it lines up with the name,
-                    // otherwise derive the row box from the name position + font size + the
-                    // full (un-scaled) canvas width. Gate on a rank row so the own-ship HUD
-                    // widget never gets a banner.
-                    const onBoard = this.canvas === window.__squadBoardCanvas || !!row;
-                    const hasBanner = onBoard && !!rank && style.banner && style.banner !== 'none';
-                    if (hasBanner) {
-                        const fs = parseFloat(px) || 14;
-                        const sx = (this.getTransform ? (this.getTransform().a || 1) : 1);
-                        let bx, by, bw, bh;
-                        if (row && Math.abs(row.y + row.height / 2 - y) < row.height) {
-                            bx = row.x; by = row.y; bw = row.width; bh = row.height;
-                        } else {
-                            bx = 2; by = y - fs * 0.9; bw = this.canvas.width / sx - 4; bh = fs * 1.5;
-                        }
-                        paintingBanner = true;
-                        try {
-                            window.__squadStyle.drawBanner(this, bx, by, bw, bh, style, undefined, bh * 0.1);
-                            // The game draws badge and ship icon before the name; put them back on top.
-                            if (row) for (const image of row.images) { this.globalAlpha = image.alpha; origImage.apply(this, image.args); }
-                            this.globalAlpha = 1;
-                        } finally { paintingBanner = false; }
-                    }
-                    this.font = 'bold ' + px + ' "' + style.font + '", sans-serif';
-                    const textWidth = this.measureText(out).width;
-                    this.fillStyle = window.__squadStyle.textFill(this, x, textWidth, this.textAlign, style);
-                    if (hasBanner) {
-                        // Dark outline keeps the name readable on any banner.
-                        this.shadowBlur = 0; this.lineJoin = 'round'; this.lineWidth = 3; this.strokeStyle = 'rgba(0,0,0,.55)';
+                    // Font 'game' = a shared plain colour + glow name: keep the game's own font.
+                    if (style.font !== 'game') this.font = 'bold ' + px + ' "' + style.font + '", sans-serif';
+                    const textWidth = origMeasure.call(this, out).width;
+                    this.fillStyle = window.__squadStyle.textFill(this, x, y, textWidth, parseFloat(px) || 14, this.textAlign, style);
+                    if (style.outline) {
+                        this.shadowBlur = 0; this.lineJoin = 'round'; this.lineWidth = 3; this.strokeStyle = 'rgba(0,0,0,.6)';
                         origStroke.call(this, out, ...rest);
                     }
-                    this.shadowColor = style.color1; this.shadowBlur = glow;
+                    // Own name uses the local glow setting, others the glow they shared.
+                    this.shadowColor = style.glowColor;
+                    this.shadowBlur = own ? glow : style.glow;
                     return origFill.call(this, out, ...rest);
-                } finally { paintingBanner = false; this.restore(); }
+                } finally { this.restore(); }
             }
             if (color === null) {
                 return origFill.call(this, out, ...rest);
@@ -1084,25 +988,15 @@ window.__squadStyle = (() => {
             }
         };
 
-        const cleaned = original =>
-        function (text, ...rest) {
-            if (
-                typeof text === "string" &&
-                (text.includes(MARK) || text.includes(OWN) || text.includes(DUP))
-            ) {
-                text = stripMarks(text);
-            }
-
-            return original.call(this, text, ...rest);
-        };
-
         const withStyleFont = original => function (text, ...rest) {
             if (typeof text !== 'string') return original.call(this, text, ...rest);
+            // The settings preview draws its own (unsaved) style: never restyle it.
+            if (this.canvas && this.canvas.__anonPreview) return original.call(this, text, ...rest);
             const out = stripMarks(text), rank = out.match(/^(\d+\.\s)(.*)$/);
             const gid = idFromText(text);
             const own = (gid !== null && Number.isInteger(window.__squadOwnGid) && gid === window.__squadOwnGid) || text.includes(OWN) || (!text.includes(MARK) && !text.includes(DUP) && isOwnName(text));
             const style = (text.includes(MARK) || own) && window.__squadStyle.get(idFromText(text), rank ? rank[2] : out, own);
-            if (!style || !style.enabled) return original.call(this, out, ...rest);
+            if (!style || !style.enabled || style.font === 'game') return original.call(this, out, ...rest);
             const font = this.font, px = (font.match(/[\d.]+(?:px|pt)/) || ['14px'])[0];
             try { this.font = 'bold ' + px + ' "' + style.font + '", sans-serif'; return original.call(this, out, ...rest); }
             finally { this.font = font; }
@@ -1339,17 +1233,6 @@ window.__squadStyle = (() => {
         return box;
     }
 
-    /** Checkbox with label. */
-    function createCheckRow(checked, text, onChange) {
-        return el(
-            "label",
-            "",
-            { className: "sbp-check" },
-            createCheckbox(checked, onChange),
-            text
-        );
-    }
-
     /** Section with title. */
     function createSection(title, ...children) {
         return el(
@@ -1513,10 +1396,11 @@ window.__squadStyle = (() => {
     // UI
     // =========================================================
 
+    // The third tab ("Settings") has no pane of its own: it opens the /settings window.
     const TABS = [
         ["presets", "Presets"],
-        ["names", "Names"],
-        ["players", "Players"]
+        ["players", "Players"],
+        ["settings", "Settings"]
     ];
 
     let root = null;
@@ -1534,6 +1418,8 @@ window.__squadStyle = (() => {
     const isPanelOpen = () => !!panel && panel.style.display !== "none";
 
     function selectTab(id) {
+        if (!panes[id]) return;
+
         activeTab = id;
 
         for (const key of Object.keys(panes)) {
@@ -1613,116 +1499,6 @@ window.__squadStyle = (() => {
     }
 
     // ---------------------------------------------------------
-    // Tab "Names" (marker, color, glow)
-    // ---------------------------------------------------------
-
-    /** Row: checkbox + label + color picker. */
-    function createColorRow(text, enabled, color, onToggle, onColor) {
-        const input = el(
-            "input",
-            "width:34px;height:22px;padding:0;border:none;background:none;cursor:pointer;",
-            { type: "color", value: color }
-        );
-
-        input.oninput = () => onColor(input.value);
-
-        return el(
-            "div",
-            "",
-            { className: "sbp-row" },
-            createCheckbox(enabled, onToggle),
-            el("span", "flex:1;", { textContent: text }),
-            input
-        );
-    }
-
-    /** Glow slider: far left (0) = no glow. */
-    function createGlowRow(key) {
-        const value = el("span", "width:26px;text-align:right;", {
-            className: "sbp-muted"
-        });
-
-        const slider = el("input", "flex:1;min-width:0;", {
-            type: "range",
-            min: 0,
-            max: 30,
-            step: 1,
-            value: cfg[key],
-            title: "Far left = no glow"
-        });
-
-        const update = () => {
-            value.textContent = cfg[key] === 0 ? "off" : String(cfg[key]);
-        };
-
-        slider.oninput = () => {
-            cfg[key] = Number(slider.value);
-            update();
-            saveCfg();
-            renderPlayers();
-        };
-
-        update();
-
-        return el(
-            "div",
-            "",
-            { className: "sbp-row" },
-            el("span", "min-width:34px;", { textContent: "Glow" }),
-            slider,
-            value
-        );
-    }
-
-    function buildNamesPane() {
-        return [
-            createSection(
-                "Detect script users",
-                createCheckRow(cfg.markerEnabled, "Send script marker", v => {
-                    cfg.markerEnabled = v;
-                    saveCfg();
-                }),
-                el("div", "", {
-                    className: "sbp-hint",
-                    textContent:
-                    "Other users of this script recognize you by it."
-                })
-            ),
-            createSection(
-                "Other script users",
-                createColorRow(
-                    "Color names",
-                    cfg.colorEnabled,
-                    cfg.color,
-                    v => {
-                        cfg.colorEnabled = v;
-                        saveCfg();
-                        renderPlayers();
-                    },
-                    v => {
-                        cfg.color = v;
-                        saveCfg();
-                        renderPlayers();
-                    }
-                ),
-                createGlowRow("glowSize")
-            ),
-            createSection(
-                "Own name",
-                el("div", "", {
-                    className: "sbp-hint",
-                    textContent: "Colour, glow and style of your own name are one setting now."
-                }),
-                createButton(
-                    "Open name style…",
-                    () => window.__openAnonSettings && window.__openAnonSettings("style"),
-                    "width:100%;margin-top:6px;"
-                )
-            )
-        ];
-    }
-
-    // ---------------------------------------------------------
     // Tab "Players"
     // ---------------------------------------------------------
 
@@ -1783,7 +1559,6 @@ window.__squadStyle = (() => {
 
         const builders = {
             presets: buildPresetsPane,
-            names: buildNamesPane,
             players: buildPlayersPane
         };
 
@@ -1793,6 +1568,21 @@ window.__squadStyle = (() => {
         tabButtons = {};
 
         for (const [id, label] of TABS) {
+            if (!builders[id]) {
+                // "Settings": close this panel and open the /settings window.
+                tabButtons[id] = el("button", "", {
+                    className: "sbp-tab",
+                    textContent: label,
+                    onclick: () => {
+                        panel.style.display = "none";
+                        if (window.__openAnonSettings) window.__openAnonSettings();
+                    }
+                });
+
+                tabs.append(tabButtons[id]);
+                continue;
+            }
+
             tabButtons[id] = el("button", "", {
                 className: "sbp-tab",
                 textContent: label,
@@ -1956,13 +1746,13 @@ window.__squadStyle = (() => {
             const isSelf = markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid;
 
             const color = isSelf
-            ? cfg.colorSelf ? cfg.colorSelfColor : null
-            : cfg.colorEnabled ? cfg.color : null;
+                ? cfg.colorSelf ? cfg.colorSelfColor : null
+                : OTHER_COLOR;
 
             if (color) {
                 name.style.color = color;
 
-                const g = isSelf ? cfg.glowSelfSize : cfg.glowSize;
+                const g = isSelf ? cfg.glowSelfSize : OTHER_GLOW;
 
                 if (g > 0) {
                     name.style.textShadow =
@@ -2125,13 +1915,13 @@ window.__squadStyle = (() => {
             if (btn.textContent !== text) btn.textContent = text;
             btn.style.minWidth = "74px";
 
-                        if (diff > 0) {
-                // Countdown bis Survival startet: helles Mintgrün
+            if (diff > 0) {
+                // Countdown until survival starts: light mint
                 btn.style.color = "#d9fff3";
                 btn.style.borderColor = "rgba(99,216,174,.35)";
                 btn.style.textShadow = "";
             } else {
-                // Survival läuft: kräftiges Grün mit leichtem Glow
+                // Survival is running: strong green with a slight glow
                 btn.style.color = "#1fd39b";
                 btn.style.borderColor = "rgba(31,211,155,.7)";
                 btn.style.textShadow = "0 0 6px rgba(31,211,155,.55)";
@@ -2171,7 +1961,7 @@ window.__squadStyle = (() => {
 
         ensureInstalled();
         refreshSpecialKeys();
-setInterval(refreshSpecialKeys, 5 * 60 * 1000);
+        setInterval(refreshSpecialKeys, 5 * 60 * 1000);
 
         /*
          * The Starblast Code Injector may replace the DOM structure
@@ -2181,14 +1971,15 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
         setInterval(ensureInstalled, 500);
     }
 
-    // Bridge for the settings window: one place for own-name colour and glow.
+    // Bridge for the settings window: one place for own-name colour, glow and the script marker.
     window.__anonNames = {
-        get: () => ({ color: cfg.colorSelfColor, glow: cfg.glowSelfSize, enabled: cfg.colorSelf }),
+        get: () => ({ color: cfg.colorSelfColor, glow: cfg.glowSelfSize, enabled: cfg.colorSelf, marker: cfg.markerEnabled }),
         set: patch => {
             if (!patch || typeof patch !== "object") return;
             if (typeof patch.color === "string" && /^#[0-9a-fA-F]{6}$/.test(patch.color)) cfg.colorSelfColor = patch.color;
             if (Number.isFinite(patch.glow)) cfg.glowSelfSize = Math.min(30, Math.max(0, Math.round(patch.glow)));
             if (typeof patch.enabled === "boolean") cfg.colorSelf = patch.enabled;
+            if (typeof patch.marker === "boolean") cfg.markerEnabled = patch.marker;
             saveCfg();
             renderPlayers();
         }
@@ -2404,7 +2195,7 @@ setInterval(refreshSpecialKeys, 5 * 60 * 1000);
             }
         })(root,0);
     }
-            function installLogo() {
+    function installLogo() {
         const holder = document.getElementById('logo');
         if (!holder || document.getElementById('anon-logo')) return;
         if (!document.getElementById('anon-logo-font')) {
@@ -2879,7 +2670,7 @@ CanvasRenderingContext2D.prototype.fill = function(...args) {
         return {
             fontSize: '13px',
             opacity: '0.75',
-            chatColor: '#00ff88',
+            chatColor: '#4cb8a0',
             showBorder: true,
             fontFamily: 'Arial, sans-serif',
             nameColor: '#ffffff',
@@ -3050,11 +2841,19 @@ CanvasRenderingContext2D.prototype.fill = function(...args) {
         const sendStyle = () => {
             clearTimeout(styleTimer);
             styleTimer = setTimeout(() => {
-                if (state.verified && socket.connected) {
-                    const style = {...window.__squadStyle.read()};
-                    if (style.banner !== 'image') style.image = '';
-                    socket.emit('nameStyle', {name: window.__squadGameName || getUsername(), style});
-                }
+                if (!(state.verified && socket.connected)) return;
+                const own = window.__squadStyle.read();
+                const names = window.__anonNames ? window.__anonNames.get() : null;
+                const glow = names && Number.isFinite(names.glow) ? names.glow : own.glow;
+                const plain = names && HEX_COLOR.test(names.color) ? names.color : own.color1;
+                // Advanced style on: share it as it is. Off: share the plain colour + glow of the name,
+                // so other client users see the name exactly as you set it (font 'game' = the game's own font).
+                const shared = own.enabled
+                    ? { ...own, glow }
+                    : { enabled: true, color1: plain, color2: plain, font: 'game', angle: 0, glow, glowColor: plain, outline: false };
+                // Old-format fields keep servers that still validate the old style from rejecting it.
+                const payload = { ...shared, banner: 'none', image: '', accent: shared.color1, opacity: 0.75 };
+                socket.emit('nameStyle', { name: window.__squadGameName || getUsername(), gid: window.__squadOwnGid, style: payload });
             }, 750);
         };
         window.addEventListener('squad-style-changed', sendStyle);
@@ -3299,10 +3098,10 @@ CanvasRenderingContext2D.prototype.fill = function(...args) {
 
         const box = document.createElement('div');
         box.id = 'survival-chatbox';
-box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:188px;box-sizing:border-box;background:transparent;border:2px solid #00ff88;border-radius:8px;font-family:Arial,sans-serif;z-index:9998;display:flex;flex-direction:column;transition:opacity 0.2s ease;opacity:0.75;pointer-events:none';
+        box.style.cssText = 'position:fixed;top:420px;right:0;width:383px;height:221px;box-sizing:border-box;background:transparent;border:2px solid #4cb8a0;border-radius:8px;font-family:Arial,sans-serif;z-index:9998;display:flex;flex-direction:column;transition:opacity 0.2s ease;opacity:0.75;pointer-events:none';
         const header = document.createElement('div');
         header.id = 'chat-header';
-        header.style.cssText = 'color:#00ff88;font-size:12px;font-weight:bold;padding:4px 8px;text-shadow:2px 2px 4px black;display:flex;justify-content:space-between;align-items:center';
+        header.style.cssText = 'color:#4cb8a0;font-size:12px;font-weight:bold;padding:4px 8px;text-shadow:2px 2px 4px black;display:flex;justify-content:space-between;align-items:center';
 
         const headerText = document.createElement('span');
         headerText.id = 'chat-header-text';
@@ -3318,7 +3117,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
         const separator = document.createElement('div');
         separator.id = 'chat-separator';
-        separator.style.cssText = 'height:1px;background-color:#00ff88;margin:0 4px';
+        separator.style.cssText = 'height:1px;background-color:#4cb8a0;margin:0 4px';
         box.appendChild(separator);
 
         const area = document.createElement('div');
@@ -3345,7 +3144,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         input.maxLength = MAX_MSG_LEN;
         input.autocomplete = 'off';
         input.placeholder = 'Type a message...';
-        input.style.cssText = 'flex:1;background:rgba(0,0,0,0);border:1px solid #00ff88;border-radius:4px;color:#ffffff;padding:8px;font-size:12px;outline:none';
+        input.style.cssText = 'flex:1;background:rgba(0,0,0,0);border:1px solid #4cb8a0;border-radius:4px;color:#ffffff;padding:8px;font-size:12px;outline:none';
         inputContainer.appendChild(input);
         box.appendChild(inputContainer);
 
@@ -3496,47 +3295,62 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
     }
 
     // ===================== POSITION / SIZE =====================
-    function applySavedChatboxConfig() {
-        const box = $('survival-chatbox');
-        if (!box) return;
+        const DEFAULT_CHAT_LAYOUT = { width: 383, height: 221, ax: 'right', mx: 0, ay: 'top', my: 420 };
+        let chatLayout = null;   // { width, height, ax:'left'|'right', mx, ay:'top'|'bottom', my }
 
-        let cfg = null;
-        try { cfg = JSON.parse(storageGet('chatboxConfig') || 'null'); } catch (e) { cfg = null; }
-        if (!cfg || typeof cfg !== 'object') return;
-
-        const px = (v) => {
+        function loadChatLayout() {
+        let c = null;
+        try { c = JSON.parse(storageGet('chatboxConfig') || 'null'); } catch (e) { c = null; }
+        if (!c || typeof c !== 'object') return { ...DEFAULT_CHAT_LAYOUT };
+        const num = (v) => {
+            if (typeof v === 'number' && Number.isFinite(v)) return v;
             const m = /^(-?\d+(?:\.\d+)?)px$/.exec(String(v));
             return m ? parseFloat(m[1]) : null;
         };
-        let left = px(cfg.left), top = px(cfg.top), width = px(cfg.width), height = px(cfg.height);
-        if ([left, top, width, height].some((v) => v === null)) return;
+        const width = num(c.width), height = num(c.height);
+        if (width === null || height === null) return { ...DEFAULT_CHAT_LAYOUT };
 
-        // Limit to the visible area (e.g. with a smaller window)
-        width = clamp(width, 200, window.innerWidth);
-        height = clamp(height, 100, window.innerHeight);
-        left = clamp(left, 0, Math.max(0, window.innerWidth - width));
-        top = clamp(top, 0, Math.max(0, window.innerHeight - height));
-
-        box.style.left = left + 'px';
-        box.style.top = top + 'px';
-        box.style.width = width + 'px';
-        box.style.height = height + 'px';
-        box.style.right = 'auto';
-        box.style.bottom = 'auto';
+        if ((c.ax === 'left' || c.ax === 'right') && (c.ay === 'top' || c.ay === 'bottom') && num(c.mx) !== null && num(c.my) !== null) {
+            return { width, height, ax: c.ax, mx: num(c.mx), ay: c.ay, my: num(c.my) };
+        }
+        // Altes Format (left/top): zum näheren Rand umrechnen
+        const left = num(c.left), top = num(c.top);
+        if (left === null || top === null) return { ...DEFAULT_CHAT_LAYOUT };
+        const ax = left + width / 2 > window.innerWidth / 2 ? 'right' : 'left';
+        const ay = top + height / 2 > window.innerHeight / 2 ? 'bottom' : 'top';
+        return {
+            width, height, ax, ay,
+            mx: ax === 'right' ? window.innerWidth - left - width : left,
+            my: ay === 'bottom' ? window.innerHeight - top - height : top
+        };
     }
 
-    // Keep a moved/resized chatbox inside the window when it shrinks.
-    function clampChatboxToViewport() {
+    // Wendet das Layout an, ohne die gespeicherten Abstände zu verändern.
+    function applyChatLayout(box, l) {
+        if (!box || !l) return;
+        const width = clamp(l.width, 200, window.innerWidth);
+        const height = clamp(l.height, 100, window.innerHeight);
+        const mx = clamp(l.mx, 0, Math.max(0, window.innerWidth - width));
+        const my = clamp(l.my, 0, Math.max(0, window.innerHeight - height));
+        box.style.width = width + 'px';
+        box.style.height = height + 'px';
+        box.style.left = l.ax === 'left' ? mx + 'px' : 'auto';
+        box.style.right = l.ax === 'right' ? mx + 'px' : 'auto';
+        box.style.top = l.ay === 'top' ? my + 'px' : 'auto';
+        box.style.bottom = l.ay === 'bottom' ? my + 'px' : 'auto';
+    }
+
+    function applySavedChatboxConfig() {
         const box = $('survival-chatbox');
-        if (!box || !box.style.left || box.style.left === 'auto') return; // default (bottom-right) stays anchored
-        const width = clamp(box.offsetWidth, 200, window.innerWidth);
-        const height = clamp(box.offsetHeight, 100, window.innerHeight);
-        box.style.width = width + 'px';
-        box.style.height = height + 'px';
-        box.style.left = clamp(parseFloat(box.style.left) || 0, 0, Math.max(0, window.innerWidth - width)) + 'px';
-        box.style.top = clamp(parseFloat(box.style.top) || 0, 0, Math.max(0, window.innerHeight - height)) + 'px';
+        if (!box) return;
+        chatLayout = loadChatLayout();
+        applyChatLayout(box, chatLayout);
     }
-    if (!window.__anonChatboxClamp) { window.__anonChatboxClamp = true; addEventListener('resize', clampChatboxToViewport); }
+
+    function clampChatboxToViewport() {
+        applyChatLayout($('survival-chatbox'), chatLayout);
+    }
+    if (!window.__anonChatboxClamp) { window.__anonChatboxClamp = true; addEventListener('resize', () => clampChatboxToViewport()); }
 
     function resizeOverlayVisible() {
         const o = $('chat-resize-overlay');
@@ -3577,7 +3391,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         return overlay;
     }
 
-    function toggleResizeMode() {
+        function toggleResizeMode() {
         const box = $('survival-chatbox');
         const overlay = $('chat-resize-overlay') || createResizeOverlay();
 
@@ -3596,26 +3410,22 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             overlay.style.display = 'none';
             if (!box) return;
 
-            box.style.left = Math.round(rect.left) + 'px';
-            box.style.top = Math.round(rect.top) + 'px';
-            box.style.width = Math.round(rect.width) + 'px';
-            box.style.height = Math.round(rect.height) + 'px';
-            box.style.right = 'auto';
-            box.style.bottom = 'auto';
+            const width = Math.round(rect.width), height = Math.round(rect.height);
+            const ax = rect.left + rect.width / 2 > window.innerWidth / 2 ? 'right' : 'left';
+            const ay = rect.top + rect.height / 2 > window.innerHeight / 2 ? 'bottom' : 'top';
+            chatLayout = {
+                width, height, ax, ay,
+                mx: Math.max(0, Math.round(ax === 'right' ? window.innerWidth - rect.right : rect.left)),
+                my: Math.max(0, Math.round(ay === 'bottom' ? window.innerHeight - rect.bottom : rect.top))
+            };
             box.style.display = 'flex';
-
-            storageSet('chatboxConfig', JSON.stringify({
-                left: box.style.left,
-                top: box.style.top,
-                width: box.style.width,
-                height: box.style.height
-            }));
+            applyChatLayout(box, chatLayout);
+            storageSet('chatboxConfig', JSON.stringify(chatLayout));
         }
     }
 
     // ===================== SETTINGS WINDOW (v3) =====================
     const SETTINGS_TABS = [['chat', 'Chat'], ['style', 'Name'], ['keys', 'Shortcuts'], ['data', 'Backup']];
-    const BANNER_TYPES = [['none', 'None'], ['plate', 'Plate'], ['sweep', 'Sweep'], ['neon', 'Neon'], ['chevron', 'Chevron'], ['split', 'Split'], ['scan', 'Scan'], ['image', 'Picture']];
     const ALERT_LABELS = [['sun', 'Meet at the sun'], ['leader', 'Meet at the leader'], ['leaderAttack', 'Attack the leader'], ['help', 'I need help']];
     const FONT_GROUPS = [
         ['System', ['Arial', 'Georgia', 'Verdana', 'Courier New', 'Trebuchet MS', 'Impact']],
@@ -3625,9 +3435,16 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         ['Script', ['Great Vibes', 'Sacramento', 'Dancing Script', 'Pacifico', 'Lobster', 'Permanent Marker']],
         ['Fun', ['Bangers', 'Luckiest Guy', 'Fredoka One']]
     ];
-    const STYLE_DEFAULTS = { enabled: false, color1: '#00ff88', color2: '#66ccff', accent: '#00ff88', font: 'Arial', banner: 'none', image: '', opacity: 0.75 };
-    const DEFAULT_GLOW = 12;
-    const STYLE_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+    const STYLE_DEFAULTS = { enabled: false, color1: '#60fbc7', color2: '#66ccff', font: 'Arial', angle: 0, glow: 22, glowColor: '#60fbc7', outline: false };
+    const STYLE_PRESETS = [
+        { label: 'Mint',  color1: '#00ff88', color2: '#66ccff', angle: 0,  glow: 12, glowColor: '#00ff88', outline: false },
+        { label: 'Fire',  color1: '#ff3b1f', color2: '#ffd23f', angle: 90, glow: 14, glowColor: '#ff6a00', outline: true },
+        { label: 'Ice',   color1: '#e0f7ff', color2: '#3aa0ff', angle: 45, glow: 12, glowColor: '#66ccff', outline: false },
+        { label: 'Neon',  color1: '#ff2fd6', color2: '#2ff3ff', angle: 0,  glow: 16, glowColor: '#ff2fd6', outline: false },
+        { label: 'Gold',  color1: '#fff1a8', color2: '#d99a00', angle: 90, glow: 10, glowColor: '#ffcc33', outline: true },
+        { label: 'Toxic', color1: '#b6ff00', color2: '#00c853', angle: 0,  glow: 14, glowColor: '#b6ff00', outline: false }
+    ];
+    const DEFAULT_GLOW = 22;
     const GAME_KEY_CODES = /^(Key[WASDEXZ]|Arrow(?:Up|Down|Left|Right)|Digit\d)$/;
     const RESERVED_KEYS = /^(Enter|Space|Tab|Escape|F1)$/;
     const ARROW_GLYPHS = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
@@ -3643,7 +3460,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const css = document.createElement('style');
         css.id = 'chat-settings-style';
         css.textContent = `
-#chat-settings-overlay{position:fixed;inset:0;z-index:10001;display:flex;align-items:center;justify-content:center;background:rgba(2,8,10,.78);backdrop-filter:blur(3px);font-family:Arial,sans-serif}
+#chat-settings-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(2,8,10,.78);backdrop-filter:blur(3px);font-family:Arial,sans-serif}
 #chat-settings-window{
   --ac:#1fd39b;--line:rgba(103,226,190,.35);--txt:#d9fff1;--mut:#8eb5a9;--field:#0e2422;
   width:min(580px,96vw);height:min(700px,92vh);display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;
@@ -3662,7 +3479,9 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 #chat-settings-window .cs-tab{flex:1;padding:10px 4px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);font:inherit;font-size:11px;text-transform:uppercase;letter-spacing:.12em;cursor:pointer;transition:color .12s}
 #chat-settings-window .cs-tab:hover{color:var(--txt)}
 #chat-settings-window .cs-tab.active{color:#83eac8;border-bottom-color:#83eac8;text-shadow:0 0 8px rgba(99,216,174,.5)}
-#chat-settings-window .cs-body{flex:1;overflow-y:auto;padding:14px 16px;scrollbar-width:thin;scrollbar-color:rgba(103,226,190,.4) transparent}
+#chat-settings-window .cs-body{flex:1;overflow-y:auto;padding:0 16px 14px;scrollbar-width:thin;scrollbar-color:rgba(103,226,190,.4) transparent}
+#chat-settings-window .cs-pane{padding-top:0}
+#chat-settings-window .cs-pane:not(.has-prev){padding-top:14px}
 #chat-settings-window .cs-sec{margin-bottom:18px}
 #chat-settings-window .cs-sec-title{margin:0 0 8px;padding-bottom:5px;border-bottom:1px solid rgba(103,226,190,.2);font-size:11px;color:#83eac8;text-transform:uppercase;letter-spacing:.14em}
 #chat-settings-window .cs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px;margin:6px 0}
@@ -3691,6 +3510,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 #chat-settings-window .cs-switch input:checked+span::before{transform:translateX(18px);background:#eafff8}
 #chat-settings-window .cs-switch input:focus-visible+span{outline:2px solid #9affdb;outline-offset:2px}
 #chat-settings-window .cs-prevwrap{padding:10px;border:1px solid var(--line);border-radius:8px;background:radial-gradient(circle at 20% 20%,#12303a,#050b10 70%)}
+#chat-settings-window .cs-sticky{position:sticky;top:0;z-index:5;margin:0 -16px 14px;padding:14px 16px 10px;background:#0b1d20;border-bottom:1px solid var(--line);box-shadow:0 -16px 0 #0b1d20,0 8px 14px rgba(0,0,0,.35)}
 #chat-settings-window .cs-chatprev{border:2px solid;border-radius:8px;padding-bottom:6px;background:rgba(0,0,0,.25);transition:opacity .15s}
 #chat-settings-window .cs-chatprev-head{display:flex;align-items:center;justify-content:space-between;padding:4px 8px;font-size:14px;font-weight:bold;text-shadow:2px 2px 4px #000}
 #chat-settings-window .cs-chatprev-sep{height:1px;margin:0 4px 4px}
@@ -3731,25 +3551,26 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         injectSettingsStyles();
 
         const fonts = window.__squadStyle.fonts;
-        const IMG_MAX_BYTES = 2 * 1024 * 1024;
-        const bridge = window.__anonNames || null;     // own-name colour/glow of the ANONYMOUS panel (module 1)
+        const bridge = window.__anonNames || null;     // own-name colour/glow/marker of the ANONYMOUS panel (module 1)
 
         // ---- Drafts: edited live, only committed on Save ----
         let savedChat = sanitizeSettings(state.settings || loadSettings());
         const startStyle = { ...STYLE_DEFAULTS, ...window.__squadStyle.read() };
         const bridgeNow = bridge ? bridge.get() : null;
         // One colour for everything: if the advanced style is off, the in-game name colour is the source.
-        if (!startStyle.enabled && bridgeNow && HEX_COLOR.test(bridgeNow.color)) startStyle.color1 = bridgeNow.color;
-        let savedStyle = { ...startStyle };
+        if (!startStyle.enabled && bridgeNow && HEX_COLOR.test(bridgeNow.color)) { startStyle.color1 = bridgeNow.color; startStyle.glowColor = bridgeNow.color; }
         let savedGlow = bridgeNow && Number.isFinite(bridgeNow.glow) ? bridgeNow.glow : DEFAULT_GLOW;
+        startStyle.glow = savedGlow;
+        let savedMarker = bridgeNow && typeof bridgeNow.marker === 'boolean' ? bridgeNow.marker : true;
+        let savedStyle = { ...startStyle };
         let savedKeys = { ...readShortcuts() };
         let chat = { ...savedChat };
         let style = { ...savedStyle };
         let glow = savedGlow;
+        let marker = savedMarker;
         let keys = { ...savedKeys };
         let gradientOn = style.color1.toLowerCase() !== style.color2.toLowerCase();
         let color2Memory = gradientOn ? style.color2 : STYLE_DEFAULTS.color2;
-        let imagePending = false;
         let popOpen = false;
 
         const normColors = () => { style.color2 = gradientOn ? color2Memory : style.color1; };
@@ -3775,13 +3596,14 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const reg = (fn) => { syncs.push(fn); };
         const syncAll = () => syncs.forEach((fn) => fn());
 
-        const fingerprint = (c, s, k, g) => JSON.stringify([
+        const fingerprint = (c, s, k, g, m) => JSON.stringify([
             CHAT_FP_KEYS.map((key) => c[key]),
             Object.keys(STYLE_DEFAULTS).map((key) => s[key]),
             alertTypes.map((t) => k[t] || null),
-            g
+            g,
+            m
         ]);
-        const isDirty = () => fingerprint(chat, style, keys, glow) !== fingerprint(savedChat, savedStyle, savedKeys, savedGlow);
+        const isDirty = () => fingerprint(chat, style, keys, glow, marker) !== fingerprint(savedChat, savedStyle, savedKeys, savedGlow, savedMarker);
         const saveBtn = mk('button', { type: 'button', class: 'cs-btn primary', text: 'Save' });
         const dirtyNote = mk('span', { class: 'cs-dirty', text: '● Unsaved changes', hidden: true });
         const updateDirty = () => { const d = isDirty(); saveBtn.disabled = !d; dirtyNote.hidden = !d; };
@@ -3796,6 +3618,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         };
         const styleChanged = () => {
             normColors();
+            style.glow = glow;
             chat.nameColor = style.color1;
             state.settings = sanitizeSettings(chat);
             stylePreview(); chatPreview(); updateDirty();
@@ -3835,7 +3658,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const ownName = () => String(window.__squadGameName || getUsername()).slice(0, 24);
         const nameSpan = (text, bold) => {
             const nm = mk('span', { class: 'chat-name', text, style: 'font-weight:' + (bold ? 'bold' : 'normal') });
-            if (style.enabled) window.__squadStyle.applyElement(nm, { ...style, enabled: true });
+            if (style.enabled) window.__squadStyle.applyElement(nm, { ...style, glow, enabled: true });
             else nm.style.color = style.color1;
             return nm;
         };
@@ -3863,7 +3686,9 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         };
 
         const chatPane = [
-            section('Preview', mk('div', { class: 'cs-prevwrap' }, chatPrev),
+            mk('div', { class: 'cs-sticky' },
+                mk('div', { class: 'cs-sec-title', text: 'Preview' }),
+                mk('div', { class: 'cs-prevwrap' }, chatPrev),
                 mk('div', { class: 'cs-hint', text: 'Changes also show live in the real chat box. Nothing is kept until you press Save.' })),
             section('Text',
                 row('Font size', select(FONT_SIZES.map((v) => [v, v + (v === '13px' ? ' (default)' : '')]), () => chat.fontSize, (v) => { chat.fontSize = v; applyChat(); })),
@@ -3879,122 +3704,72 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         ];
 
         // =====================================================
-        // TAB: Name (colour + glow + advanced style)
+        // TAB: Name (colour + glow + advanced style + script marker)
         // =====================================================
-        const BW = 520, RH = 36, BH = 78;
+        const BW = 520, RH = 36, BH = 44;
         const boardCanvas = mk('canvas', { width: BW * 2, height: BH * 2, style: 'width:100%;height:auto;display:block;border-radius:8px;border:1px solid rgba(103,226,190,.35)' });
+        // The canvas hook that restyles the game's own name must never touch this preview.
+        boardCanvas.__anonPreview = true;
         const nameLine = mk('div', { class: 'cs-nameline' });
         const styleHint = mk('div', { class: 'cs-hint' });
-        const imgStatus = mk('div', { class: 'cs-hint' });
-        const setImgNote = (text) => { imgStatus.textContent = text; };
-        let bannerImg = null, bannerImgSrc = '', lastFontReq = '';
+        let fontAsked = '';
 
         // What the game will really draw for me.
         const effective = () => style.enabled
-            ? { ...style }
-            : { ...style, color2: style.color1, banner: 'none', font: 'Arial' };
+            ? { ...style, glow, enabled: true }
+            : { ...style, color2: style.color1, angle: 0, font: 'Arial', glowColor: style.color1, glow, outline: false, enabled: false };
 
+        // A web font only draws on a canvas once its stylesheet AND font file are in: wait for that, then redraw.
+        const ensureFont = () => {
+            if (!style.enabled || style.font === fontAsked) return;
+            const wanted = style.font;
+            fontAsked = wanted;
+            window.__squadStyle.fontReady(wanted).then(() => { if (style.font === wanted) drawBoard(); });
+        };
+
+        const paintName = (g, text, x, y, size, align, eff, outline) => {
+            g.save();
+            g.textAlign = align; g.textBaseline = 'middle';
+            g.font = 'bold ' + size + 'px "' + eff.font + '", Arial, sans-serif';
+            const width = g.measureText(text).width;
+            if (outline) { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.65)'; g.strokeText(text, x, y); }
+            g.fillStyle = window.__squadStyle.textFill(g, x, y, width, size, align, eff);
+            g.shadowColor = eff.glowColor; g.shadowBlur = eff.glow * 2;
+            g.fillText(text, x, y);
+            g.restore();
+        };
+
+        // Your own name on a leaderboard row (rank, name, score).
         const drawBoard = () => {
             const g = boardCanvas.getContext('2d');
             if (!g) return;
             const eff = effective();
-            if (style.enabled && style.font !== lastFontReq) {
-                lastFontReq = style.font;
-                window.__squadStyle.loadFont(style.font);
-                if (document.fonts && document.fonts.load) document.fonts.load('bold 16px "' + style.font + '"').then(drawBoard, () => {});
-            }
-            if (eff.banner === 'image' && eff.image && eff.image !== bannerImgSrc) {
-                bannerImgSrc = eff.image;
-                bannerImg = new Image();
-                bannerImg.onload = drawBoard;
-                bannerImg.src = eff.image;
-            }
-            const img = bannerImg && bannerImg.complete && bannerImg.naturalWidth ? bannerImg : undefined;
+            ensureFont();
             g.setTransform(2, 0, 0, 2, 0, 0);
+            g.clearRect(0, 0, BW, BH);
             g.fillStyle = '#050b10'; g.fillRect(0, 0, BW, BH);
-            const paint = (y, rank, name, score, badge, mine) => {
-                const bg = g.createLinearGradient(0, 0, BW, 0);
-                bg.addColorStop(0, 'rgba(20,60,55,.94)'); bg.addColorStop(.45, 'rgba(12,34,36,.94)'); bg.addColorStop(1, 'rgba(7,23,27,.94)');
-                g.fillStyle = bg; g.fillRect(0, y, BW, RH);
-                const banner = mine && eff.banner !== 'none';
-                if (banner) window.__squadStyle.drawBanner(g, 0, y, BW, RH, eff, img, RH * 0.1);
-                g.textBaseline = 'middle'; g.textAlign = 'left';
-                g.fillStyle = '#8eb5a9'; g.font = '14px Arial'; g.fillText(rank, 10, y + RH / 2);
-                g.fillStyle = badge; g.beginPath(); g.arc(52, y + RH / 2, 7, 0, Math.PI * 2); g.fill();
-                g.font = mine && style.enabled ? 'bold 16px "' + eff.font + '", Arial, sans-serif' : 'bold 16px Arial';
-                const width = g.measureText(name).width;
-                if (mine) {
-                    if (banner) { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.55)'; g.strokeText(name, 70, y + RH / 2); }
-                    g.fillStyle = window.__squadStyle.textFill(g, 70, width, 'left', eff);
-                    g.shadowColor = eff.color1; g.shadowBlur = glow * 2;
-                } else g.fillStyle = '#e9fff8';
-                g.fillText(name, 70, y + RH / 2);
-                g.shadowBlur = 0; g.shadowColor = 'rgba(0,0,0,0)';
-                g.fillStyle = '#d9fff3'; g.font = '14px Arial'; g.textAlign = 'right'; g.fillText(score, BW - 12, y + RH / 2);
-            };
-            paint(2, '1.', ownName(), '12400', '#1fd39b', true);
-            paint(40, '2.', 'Ally', '9800', '#66ccff', false);
+            const y = 4;
+            const bg = g.createLinearGradient(0, 0, BW, 0);
+            bg.addColorStop(0, 'rgba(20,60,55,.94)'); bg.addColorStop(.45, 'rgba(12,34,36,.94)'); bg.addColorStop(1, 'rgba(7,23,27,.94)');
+            g.fillStyle = bg; g.fillRect(0, y, BW, RH);
+            g.textBaseline = 'middle'; g.textAlign = 'left';
+            g.fillStyle = '#8eb5a9'; g.font = '14px Arial'; g.fillText('1.', 10, y + RH / 2);
+            paintName(g, ownName(), 38, y + RH / 2, 16, 'left', eff, eff.outline);
+            g.fillStyle = '#d9fff3'; g.font = '14px Arial'; g.textAlign = 'right'; g.fillText('12400', BW - 12, y + RH / 2);
         };
 
         const stylePreview = () => {
-            drawBoard();
+            // A drawing error must never stop the other preview parts or the dirty state from updating.
+            try { drawBoard(); } catch (e) { console.error('[Anon] name preview failed:', e); }
             nameLine.replaceChildren(nameSpan(ownName() + ':', true), mk('span', { text: ' Meet at the sun!' }));
-            if (glow > 0) nameLine.firstChild.style.textShadow = style.enabled ? 'none' : '0 0 ' + glow / 2 + 'px ' + style.color1;
+            if (!style.enabled && glow > 0) nameLine.firstChild.style.textShadow = '0 0 ' + glow / 2 + 'px ' + style.color1;
             styleHint.textContent = style.enabled
-                ? 'Gradient, font and banner are visible to other client users.'
-                : 'Advanced style is off: you see one colour with glow. Others only see your normal name.';
+                ? 'Gradient, angle, glow, font and outline are visible to other client users.'
+                : 'Advanced style is off: colour and glow are still shared with other client users.';
         };
 
-        // ---- Banner picture: validated, cropped to 640x80 and stored as WebP ----
-        const fileInput = mk('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true });
-        fileInput.addEventListener('change', () => {
-            const file = fileInput.files && fileInput.files[0];
-            fileInput.value = '';
-            if (!file) return;
-            if (file.size > IMG_MAX_BYTES || !/^image\/(jpeg|png|webp)$/.test(file.type)) { setImgNote('Choose a PNG, JPEG or WebP up to 2 MB.'); return; }
-            imagePending = true;
-            setImgNote('Processing picture…');
-            const url = URL.createObjectURL(file);
-            const img = new Image();
-            img.onload = () => {
-                URL.revokeObjectURL(url);
-                imagePending = false;
-                if (img.naturalWidth > 4096 || img.naturalHeight > 4096) { setImgNote('Maximum dimensions: 4096 × 4096.'); return; }
-                const bw = 640, bh = 80;
-                const canvas = document.createElement('canvas');
-                canvas.width = bw; canvas.height = bh;
-                const g = canvas.getContext('2d');
-                const scale = Math.max(bw / img.naturalWidth, bh / img.naturalHeight);
-                const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
-                g.drawImage(img, (bw - dw) / 2, (bh - dh) / 2, dw, dh);
-                let data = canvas.toDataURL('image/webp', 0.82);
-                if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/jpeg', 0.85);
-                style.image = data;
-                style.banner = 'image';
-                setImgNote('Picture ready (centre-cropped to 8:1, ' + Math.round(data.length / 1024) + ' KB).');
-                syncAll();
-                styleChanged();
-            };
-            img.onerror = () => { URL.revokeObjectURL(url); imagePending = false; setImgNote('Could not load this picture.'); };
-            img.src = url;
-        });
-
-        const chips = BANNER_TYPES.map(([id, label]) => {
-            const chip = mk('button', {
-                type: 'button', class: 'cs-chip', text: label, 'aria-pressed': 'false',
-                onclick: () => {
-                    if (id === 'image' && !style.image) { fileInput.click(); return; }
-                    style.banner = id; syncAll(); styleChanged();
-                }
-            });
-            chip.dataset.id = id;
-            return chip;
-        });
-        reg(() => chips.forEach((chip) => {
-            const on = chip.dataset.id === style.banner;
-            chip.classList.toggle('active', on);
-            chip.setAttribute('aria-pressed', String(on));
-        }));
+        // Stays visible while the settings below scroll.
+        const previewBox = mk('div', { class: 'cs-sticky' }, mk('div', { class: 'cs-sec-title', text: 'Preview' }), boardCanvas, nameLine, styleHint);
 
         // ---- Font picker: grouped, searchable, each font shown in itself (loaded lazily) ----
         const fontBtnLabel = mk('span');
@@ -4069,35 +3844,50 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const fontField = mk('div', { style: 'margin:8px 0' }, mk('div', { class: 'cs-lbl', text: 'Font', style: 'margin-bottom:4px' }), fontBtn, fontPop);
 
         const secondRow = row('Second color', colorInput(() => color2Memory, (v) => { color2Memory = v; styleChanged(); }));
-        reg(() => { secondRow.hidden = !gradientOn; });
+        const angleRow = row('Gradient angle', range(0, 345, 15, () => style.angle, (v) => { style.angle = v; styleChanged(); }, (v) => v + '°'));
+        const angleQuick = mk('div', { class: 'cs-btns', style: 'margin-top:0' },
+            ...[['→', 0], ['↘', 45], ['↓', 90], ['↗', 315]].map(([label, a]) =>
+                button(label, () => { style.angle = a; syncAll(); styleChanged(); }, 'small', a + '°')));
+        reg(() => { secondRow.hidden = !gradientOn; angleRow.hidden = !gradientOn; angleQuick.hidden = !gradientOn; });
+
         const advGroup = mk('div', { class: 'cs-adv' },
             row('Gradient', toggle(() => gradientOn, (v) => { gradientOn = v; syncAll(); styleChanged(); })),
-            secondRow,
-            fontField,
-            mk('div', { class: 'cs-sec-title', text: 'Banner (leaderboard)', style: 'margin-top:12px' }),
-            mk('div', { class: 'cs-chips' }, ...chips),
-            row('Accent color', colorInput(() => style.accent, (v) => { style.accent = v; styleChanged(); })),
-            row('Banner opacity', range(10, 100, 5, () => Math.round((Number.isFinite(style.opacity) ? style.opacity : 0.75) * 100), (v) => { style.opacity = v / 100; styleChanged(); }, (v) => v + '%')),
-            row('Picture', mk('span', { style: 'display:flex;gap:6px' },
-                button('Choose…', () => fileInput.click(), 'small'),
-                button('Remove', () => { style.image = ''; if (style.banner === 'image') style.banner = 'none'; setImgNote(''); syncAll(); styleChanged(); }, 'small'),
-                fileInput)),
-            imgStatus);
+            secondRow, angleRow, angleQuick,
+            row('Glow color', colorInput(() => style.glowColor, (v) => { style.glowColor = v; styleChanged(); })),
+            row('Dark outline', toggle(() => style.outline, (v) => { style.outline = v; styleChanged(); })),
+            fontField);
         reg(() => { advGroup.hidden = !style.enabled; });
 
+        const presetChips = STYLE_PRESETS.map((p) => mk('button', {
+            type: 'button', class: 'cs-chip', text: p.label, style: 'color:' + p.color1,
+            onclick: () => {
+                Object.assign(style, { enabled: true, color1: p.color1, color2: p.color2, angle: p.angle, glowColor: p.glowColor, outline: p.outline });
+                gradientOn = p.color1.toLowerCase() !== p.color2.toLowerCase();
+                color2Memory = p.color2;
+                glow = p.glow;
+                syncAll(); styleChanged();
+            }
+        }));
+
         const stylePane = [
-            section('Preview', boardCanvas, nameLine, styleHint),
+            previewBox,
             section('Name color',
                 row('Color', colorInput(() => style.color1, (v) => { style.color1 = v; styleChanged(); })),
                 row('Glow', range(0, 30, 1, () => glow, (v) => { glow = v; styleChanged(); }, (v) => (v === 0 ? 'off' : String(v)))),
-                mk('div', { class: 'cs-hint', text: 'Used for your name in the game, on the leaderboard and in chat.' })),
+                mk('div', { class: 'cs-hint', text: 'Used for your name in the game, on the leaderboard and in chat. Other client users see it the same way.' })),
+            section('Presets',
+                mk('div', { class: 'cs-chips' }, ...presetChips),
+                mk('div', { class: 'cs-hint', text: 'One click sets colours, angle, glow and outline and turns the advanced style on.' })),
             section('Advanced style',
                 row('Enable advanced style', toggle(() => style.enabled, (v) => { style.enabled = v; syncAll(); styleChanged(); })),
-                mk('div', { class: 'cs-hint', text: 'Gradient, font and banner. Shared with other verified client users.' }),
+                mk('div', { class: 'cs-hint', text: 'Gradient, angle, glow color, outline and font. Shared with other verified client users.' }),
                 advGroup),
+            section('Detect script users',
+                row('Send script marker', toggle(() => marker, (v) => { marker = v; updateDirty(); })),
+                mk('div', { class: 'cs-hint', text: 'Other client users recognize you by it and show your name style in the game. Client users who share no style appear white with a glow of 22.' })),
             mk('div', { class: 'cs-btns' }, button('Reset name style', () => {
                 style = { ...STYLE_DEFAULTS }; glow = DEFAULT_GLOW; gradientOn = true; color2Memory = STYLE_DEFAULTS.color2;
-                setImgNote(''); syncAll(); styleChanged();
+                syncAll(); styleChanged();
             }))
         ];
 
@@ -4145,23 +3935,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         // =====================================================
         // TAB: Backup
         // =====================================================
-        const cleanStyle = (raw) => {
-            const r = raw && typeof raw === 'object' ? raw : {};
-            const d = STYLE_DEFAULTS;
-            const op = Number(r.opacity);
-            const out = {
-                enabled: r.enabled === true,
-                color1: HEX_COLOR.test(r.color1) ? r.color1 : d.color1,
-                color2: HEX_COLOR.test(r.color2) ? r.color2 : d.color2,
-                accent: HEX_COLOR.test(r.accent) ? r.accent : d.accent,
-                font: fonts.includes(r.font) ? r.font : d.font,
-                banner: BANNER_TYPES.some(([id]) => id === r.banner) ? r.banner : 'none',
-                image: typeof r.image === 'string' && r.image.length < 1500000 && STYLE_IMAGE_RE.test(r.image) ? r.image : '',
-                opacity: Number.isFinite(op) ? Math.min(1, Math.max(0.1, op)) : d.opacity
-            };
-            if (out.banner === 'image' && !out.image) out.banner = 'none';
-            return out;
-        };
+        const cleanStyle = (raw) => window.__squadStyle.clean(raw);
         const box = mk('textarea', {
             class: 'cs-text', rows: 9, spellcheck: 'false',
             placeholder: 'Exported settings appear here. Paste settings here and press Import.',
@@ -4169,7 +3943,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         });
         const backupNote = mk('div', { class: 'cs-hint' });
         const exportAll = async () => {
-            const data = JSON.stringify({ v: 2, chat, style, glow, shortcuts: cleanKeys(keys) }, null, 2);
+            const data = JSON.stringify({ v: 2, chat, style, glow, marker, shortcuts: cleanKeys(keys) }, null, 2);
             box.value = data;
             try { await navigator.clipboard.writeText(data); backupNote.textContent = '✅ Copied to the clipboard.'; }
             catch (_) { box.select(); backupNote.textContent = 'Copy the text above manually.'; }
@@ -4181,10 +3955,12 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             if (parsed.chat && typeof parsed.chat === 'object') chat = sanitizeSettings(parsed.chat);
             if (parsed.style && typeof parsed.style === 'object') {
                 style = cleanStyle(parsed.style);
+                glow = style.glow;
                 gradientOn = style.color1.toLowerCase() !== style.color2.toLowerCase();
                 color2Memory = gradientOn ? style.color2 : STYLE_DEFAULTS.color2;
             }
-            if (Number.isFinite(Number(parsed.glow))) glow = Math.min(30, Math.max(0, Math.round(Number(parsed.glow))));
+            if (typeof parsed.glow === 'number' && Number.isFinite(parsed.glow)) glow = Math.min(30, Math.max(0, Math.round(Number(parsed.glow))));
+            if (typeof parsed.marker === 'boolean') marker = parsed.marker;
             if (parsed.shortcuts && typeof parsed.shortcuts === 'object') {
                 keys = {};
                 const used = new Set();
@@ -4198,15 +3974,15 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         };
         const resetAll = () => {
             if (!confirm('Reset chat, name style and shortcuts to their defaults?')) return;
-            chat = defaultSettings(); style = { ...STYLE_DEFAULTS }; keys = {}; glow = DEFAULT_GLOW;
+            chat = defaultSettings(); style = { ...STYLE_DEFAULTS }; keys = {}; glow = DEFAULT_GLOW; marker = true;
             gradientOn = true; color2Memory = STYLE_DEFAULTS.color2;
-            setImgNote(''); cancelCapture();
+            cancelCapture();
             syncAll(); styleChanged(); applyChat();
             backupNote.textContent = 'Everything reset – press Save to keep it.';
         };
         const dataPane = [
             section('Export / import',
-                mk('div', { class: 'cs-hint', text: 'Chat settings, name colour, glow, style (incl. banner picture) and shortcuts as one JSON text.' }),
+                mk('div', { class: 'cs-hint', text: 'Chat settings, name colour, glow, style, script marker and shortcuts as one JSON text.' }),
                 box,
                 mk('div', { class: 'cs-btns' }, button('Export & copy', exportAll), button('Import', importAll)),
                 backupNote),
@@ -4232,7 +4008,9 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         };
         for (const [id, label] of SETTINGS_TABS) {
             tabButtons[id] = mk('button', { type: 'button', class: 'cs-tab', role: 'tab', id: 'cs-tab-' + id, text: label, onclick: () => selectTab(id) });
-            panes[id] = mk('div', { class: 'cs-pane', role: 'tabpanel', 'aria-labelledby': 'cs-tab-' + id }, ...paneContent[id]);
+            // Panes that start with a sticky preview sit flush against the top edge.
+            const paneClass = id === 'chat' || id === 'style' ? 'cs-pane has-prev' : 'cs-pane';
+            panes[id] = mk('div', { class: paneClass, role: 'tabpanel', 'aria-labelledby': 'cs-tab-' + id }, ...paneContent[id]);
         }
         const tabList = mk('div', { class: 'cs-tabs', role: 'tablist' }, ...Object.values(tabButtons));
         tabList.addEventListener('keydown', (e) => {
@@ -4257,8 +4035,7 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
 
         // ---- Save / close ----
         const save = () => {
-            if (imagePending) { selectTab('style'); setImgNote('Still processing the picture – try again in a moment.'); return; }
-            if (style.banner === 'image' && !style.image) style.banner = 'none';
+            style.glow = glow;
             normColors();
             chat = sanitizeSettings(chat);
             chat.nameColor = style.color1;      // chat name colour = the one name colour
@@ -4266,16 +4043,16 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
             state.settings = chat;
             applySettings(chat);
             storageSet(SQUAD_SHORTCUTS_KEY, JSON.stringify(cleanKeys(keys)));
-            if (bridge) bridge.set({ color: style.color1, glow, enabled: true });
+            if (bridge) bridge.set({ color: style.color1, glow, enabled: true, marker });
             let styleSaved = true;
             try { window.__squadStyle.save({ ...style }); } catch (_) { styleSaved = false; }
             savedChat = { ...chat };
             savedKeys = cleanKeys(keys);
             savedGlow = glow;
+            savedMarker = marker;
             if (styleSaved) savedStyle = { ...style };
             if (!styleSaved) {
                 selectTab('style');
-                setImgNote('Could not save the name style. Try a smaller banner image.');
                 addSystemMessage('⚠️ Could not save the name style (storage full?).');
                 updateDirty();
                 return;
@@ -4770,7 +4547,11 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
         const cam = H.cam;
         const halfH = cam.position.z * Math.tan(cam.fov * Math.PI / 360);
         const gid = H.status.id != null ? H.status.id : H.world && H.world.O1Ol1 && H.world.O1Ol1.status ? H.world.O1Ol1.status.id : undefined;
-        if (Number.isInteger(gid) && gid >= 0 && gid <= 255) window.__squadOwnGid = gid;
+        if (Number.isInteger(gid) && gid >= 0 && gid <= 255 && window.__squadOwnGid !== gid) {
+            window.__squadOwnGid = gid;
+            // The server pairs your style with your game id: send it again as soon as the id is known.
+            window.dispatchEvent(new Event('squad-name-changed'));
+        }
         return {
             core, x: H.status.x, y: H.status.y, halfW: halfH * cam.aspect, halfH, size: H.size, gid,
             io: core.IO1I1 || H.size / 2,
@@ -4800,20 +4581,22 @@ box.style.cssText = 'position:fixed;bottom:20px;right:20px;width:459px;height:18
     const colorOf = (name) => COLORS[roles.get(name)] || COLORS.ally;
 
     function text(x, y, color, str, id) {
-        ctx.font = "11px Play, Arial, sans-serif";
+        ctx.save();
+        const nameStyle = id ? window.__squadStyle.byId(id) : window.__squadStyle.byName(str);
+        const styled = !!(nameStyle && nameStyle.enabled);
+        ctx.font = styled && nameStyle.font !== 'game' ? 'bold 11px "' + nameStyle.font + '", sans-serif' : "11px Play, Arial, sans-serif";
         ctx.textAlign = "center";
+        ctx.lineJoin = "round";
         ctx.lineWidth = 3;
         ctx.strokeStyle = "rgba(0,0,0,.8)";
         ctx.strokeText(str, x, y);
-        const nameStyle = id ? window.__squadStyle.byId(id) : window.__squadStyle.byName(str);
-        if (nameStyle && nameStyle.enabled) {
-            ctx.font = 'bold 11px "' + nameStyle.font + '", sans-serif';
+        if (styled) {
             const width = ctx.measureText(str).width;
-            const gradient = ctx.createLinearGradient(x - width / 2, y, x + width / 2 || x + 1, y);
-            gradient.addColorStop(0, nameStyle.color1); gradient.addColorStop(1, nameStyle.color2);
-            ctx.fillStyle = gradient;
+            ctx.fillStyle = window.__squadStyle.textFill(ctx, x, y, width, 11, 'center', nameStyle);
+            if (nameStyle.glow > 0) { ctx.shadowColor = nameStyle.glowColor; ctx.shadowBlur = nameStyle.glow; }
         } else ctx.fillStyle = color;
         ctx.fillText(str, x, y);
+        ctx.restore();
     }
     function dot(x, y, color, r, label) {
         ctx.fillStyle = color;
