@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Anon Client
 // @namespace    Anonymous
-// @version      1.2
+// @version      1.0
 // @description  Have fun
 // @author       Xixioso, Hiraeth
 // @license
@@ -1920,11 +1920,11 @@ window.__squadStyle = (() => {
                 btn.style.color = "#d9fff3";
                 btn.style.borderColor = "rgba(99,216,174,.35)";
                 btn.style.textShadow = "";
-            } else {
-                // Survival is running: strong green with a slight glow
-                btn.style.color = "#1fd39b";
-                btn.style.borderColor = "rgba(31,211,155,.7)";
-                btn.style.textShadow = "0 0 6px rgba(31,211,155,.55)";
+                        } else {
+                // Survival is running: reddish with a slight glow
+                btn.style.color = "#ff5a5a";
+                btn.style.borderColor = "rgba(255,90,90,.7)";
+                btn.style.textShadow = "0 0 6px rgba(255,90,90,.55)";
             }
         }
 
