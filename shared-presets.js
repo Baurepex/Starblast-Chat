@@ -2,6 +2,39 @@
 
 // Optional private GitHub-backed shared presets; credentials stay on the server.
 // The branch must already exist. No token is ever sent to clients.
+//
+// Deduplication: two presets count as identical only if ALL stored fields are equal
+// (badge, finish, laser, shipColor, lastNickname - including which fields are present).
+// The preset NAME is deliberately not part of the comparison; the first stored name wins.
+
+const PRESET_KEYS = ['badge', 'finish', 'laser', 'shipColor', 'lastNickname'];
+const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+
+function contentKey(preset) {
+  const parts = [];
+  if (preset && typeof preset === 'object') {
+    for (const key of PRESET_KEYS) {
+      if (!has(preset, key)) continue;
+      const value = preset[key];
+      parts.push([key, value === null ? null : String(value)]);
+    }
+  }
+  return JSON.stringify(parts);
+}
+
+function dedupe(list) {
+  const seen = new Set();
+  const out = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item || typeof item !== 'object' || !item.preset || typeof item.preset !== 'object') continue;
+    const key = contentKey(item.preset);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 function createStore(env = process.env, request = globalThis.fetch) {
   const repo = env.PRESET_GITHUB_REPOSITORY || '';
   const branch = env.PRESET_GITHUB_BRANCH || '';
@@ -26,7 +59,8 @@ function createStore(env = process.env, request = globalThis.fetch) {
     if (file.encoding !== 'base64' || typeof file.content !== 'string') throw new Error('Invalid preset database file');
     const parsed = JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'));
     if (!Array.isArray(parsed.presets)) throw new Error('Invalid preset database');
-    return {sha:file.sha, presets:parsed.presets};
+    // Older files may already contain content duplicates: clean them on every read.
+    return {sha:file.sha, presets:dedupe(parsed.presets)};
   }
   async function list() { if (!enabled) return []; return (await fetchFile()).presets; }
   function addMany(entries) {
@@ -34,9 +68,15 @@ function createStore(env = process.env, request = globalThis.fetch) {
     const task = serial.then(async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         const file = await fetchFile();
-        const keys = new Set(file.presets.map(item => JSON.stringify([item.name, item.preset])));
+        const keys = new Set(file.presets.map(item => contentKey(item.preset)));
         const added = [];
-        for (const entry of entries) { const key = JSON.stringify([entry.name, entry.preset]); if (!keys.has(key)) { keys.add(key); added.push(entry); } }
+        for (const entry of entries) {
+          if (!entry || !entry.preset) continue;
+          const key = contentKey(entry.preset);
+          if (keys.has(key)) continue;   // identical content already stored (name is ignored)
+          keys.add(key);
+          added.push(entry);
+        }
         if (!added.length) return file.presets;
         const presets = [...file.presets, ...added];
         if (presets.length > 1000) throw new Error('Shared preset database is full');
@@ -53,4 +93,4 @@ function createStore(env = process.env, request = globalThis.fetch) {
   }
   return { enabled, list, add: entry => addMany([entry]), addMany };
 }
-module.exports = { createStore };
+module.exports = { createStore, contentKey, dedupe };
