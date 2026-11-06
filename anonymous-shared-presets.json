@@ -332,16 +332,6 @@
       }
     },
     {
-      "name": "ECP - Ѕᴋ↝ƝΛRTAҲ (2)",
-      "preset": {
-        "badge": "sdf",
-        "finish": "alloy",
-        "laser": "2",
-        "shipColor": "60",
-        "lastNickname": "Ѕᴋ↝ƝΛRTAҲ"
-      }
-    },
-    {
       "name": "ECP - Ѕᴋ↝XXXAZURISXXX",
       "preset": {
         "badge": "gamepedia",
@@ -452,16 +442,6 @@
       }
     },
     {
-      "name": "Rashaz",
-      "preset": {
-        "badge": "empire",
-        "finish": "alloy",
-        "laser": "1",
-        "shipColor": "0",
-        "lastNickname": "ɢᴏҒ Ʀᴀꜱʜᴀᴢ"
-      }
-    },
-    {
       "name": "ECP TEST",
       "preset": {
         "badge": "http://starblast.io/ecp/srcchamp.png",
@@ -532,16 +512,6 @@
       }
     },
     {
-      "name": "ECP - Ꞧ†ԱꞨꞭȺꞤ (2)",
-      "preset": {
-        "badge": "pirate",
-        "finish": "gold",
-        "laser": "3",
-        "shipColor": "240",
-        "lastNickname": "Ꞧ†ԱꞨꞭȺꞤ"
-      }
-    },
-    {
       "name": "ECP - [≜] yiling",
       "preset": {
         "badge": "gamepedia",
@@ -569,6 +539,16 @@
         "laser": "2",
         "shipColor": "60",
         "lastNickname": "ɢᴏҒ ҞɄɃȺŁĪꞨҞȺ ³"
+      }
+    },
+    {
+      "name": "ECP - 🇷🇺 M🇦🇰🇸🇮 ☦",
+      "preset": {
+        "badge": "blank",
+        "finish": "titanium",
+        "laser": "0",
+        "shipColor": "246",
+        "lastNickname": "🇷🇺 M🇦🇰🇸🇮 ☦"
       }
     }
   ]
