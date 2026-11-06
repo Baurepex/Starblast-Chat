@@ -580,6 +580,16 @@
         "shipColor": "0",
         "lastNickname": "GKA™⍣✰¹³"
       }
+    },
+    {
+      "name": "ECP - generalnomercy",
+      "preset": {
+        "badge": "blank",
+        "finish": "titanium",
+        "laser": "0",
+        "shipColor": "180",
+        "lastNickname": "generalnomercy"
+      }
     }
   ]
 }
