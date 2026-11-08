@@ -610,6 +610,26 @@
         "shipColor": "60",
         "lastNickname": "GUTS †"
       }
+    },
+    {
+      "name": "ECP - ADONYS",
+      "preset": {
+        "badge": "nwac",
+        "finish": "alloy",
+        "laser": "0",
+        "shipColor": "204",
+        "lastNickname": "ADONYS"
+      }
+    },
+    {
+      "name": "ECP - ☾ REVERIE🦎",
+      "preset": {
+        "badge": "twitch",
+        "finish": "alloy",
+        "laser": "1",
+        "shipColor": "210",
+        "lastNickname": "☾ REVERIE🦎"
+      }
     }
   ]
 }
