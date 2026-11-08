@@ -590,6 +590,16 @@
         "shipColor": "180",
         "lastNickname": "generalnomercy"
       }
+    },
+    {
+      "name": "ECP - ɆØ₮⇝KİNGOO",
+      "preset": {
+        "badge": "star",
+        "finish": "alloy",
+        "laser": "3",
+        "shipColor": "0",
+        "lastNickname": "ɆØ₮⇝KİNGOO"
+      }
     }
   ]
 }
