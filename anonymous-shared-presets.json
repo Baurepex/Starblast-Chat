@@ -600,6 +600,16 @@
         "shipColor": "0",
         "lastNickname": "ɆØ₮⇝KİNGOO"
       }
+    },
+    {
+      "name": "ECP - GUTS †",
+      "preset": {
+        "badge": "http://starblast.io/ecp/sdcchamp.png",
+        "finish": "gold",
+        "laser": "3",
+        "shipColor": "60",
+        "lastNickname": "GUTS †"
+      }
     }
   ]
 }
