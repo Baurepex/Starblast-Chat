@@ -640,6 +640,16 @@
         "shipColor": "300",
         "lastNickname": "☾ ꕤ ᗪᗩᑎᏦᎬ ꕤ"
       }
+    },
+    {
+      "name": "ECP - ɆØ₮⇝Lord",
+      "preset": {
+        "badge": "empire",
+        "finish": "alloy",
+        "laser": "1",
+        "shipColor": "168",
+        "lastNickname": "ɆØ₮⇝Lord"
+      }
     }
   ]
 }
