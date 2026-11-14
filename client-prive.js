@@ -1775,13 +1775,13 @@
                 gap:5px;
                 margin-bottom:5px;
             `,
-            null,
-            name,
-            el("div", "flex-shrink:0;font-size:10px;", {
-                className: "sbp-muted",
-                textContent: `ID ${player.id ?? "?"}`
+                null,
+                name,
+                el("div", "flex-shrink:0;font-size:10px;", {
+                    className: "sbp-muted",
+                    textContent: `ID ${player.id ?? "?"}`
             })
-        );
+            );
 
             const card = el("div", "", { className: "sbp-card" }, top);
 
@@ -2038,12 +2038,28 @@
             .modal .gmodes span, .modal .region {border-color:rgba(103,226,190,.35)!important;}
             #prevMode, #nextMode {color:#9dffe0!important;transition:color .15s,transform .15s!important;}
             #prevMode:hover, #nextMode:hover {color:#eafff8!important;transform:scale(1.2)!important;}
-            .bottom-left, .bottom-left a {color:#8eb5a9!important;}
+            .bottom-left {display:none!important;}
+            #training {display:none!important;}
+            i.sbg-info, i.sbg-facebook, i.sbg-twitter {display:none!important;}
             ::selection {background:rgba(31,211,155,.35)!important;color:#eafff8!important;}
             ::-webkit-scrollbar {width:10px!important;height:10px!important;}
             ::-webkit-scrollbar-track {background:rgba(5,15,18,.6)!important;}
             ::-webkit-scrollbar-thumb {background:rgba(103,226,190,.4)!important;border-radius:5px!important;}
             ::-webkit-scrollbar-thumb:hover {background:rgba(103,226,190,.65)!important;}
+            .gameloader {color:#d9fff1!important;}
+.gameloader .gameloaderwrapper {background:rgba(5,22,24,.8)!important;border:1px solid rgba(103,226,190,.48)!important;border-radius:9px!important;box-shadow:0 5px 18px rgba(0,0,0,.45), inset 0 1px rgba(214,255,241,.08)!important;overflow:hidden!important;}
+.gameloader .loaderprogress {background:linear-gradient(90deg,#126a57,#1fd39b)!important;box-shadow:0 0 10px rgba(31,211,155,.6)!important;}
+.gameloader .textprogress {color:#b8f9e2!important;text-shadow:0 0 8px rgba(31,211,155,.5)!important;letter-spacing:.06em!important;}
+.gameloader .tutorial, .gameloader .tutorial span {color:#d9fff1!important;}
+.gameloader .joystick-container i, .gameloader .mobile-fire {color:#6ff0c6!important;}
+.gameloader td.mouse, .gameloader td.keyboard {display:none!important;}
+.stats {color:#d9fff1!important;background:linear-gradient(145deg,rgba(12,37,36,.96),rgba(5,15,20,.97))!important;border:1px solid rgba(103,226,190,.48)!important;border-radius:9px!important;box-shadow:0 5px 18px rgba(0,0,0,.45), inset 0 1px rgba(214,255,241,.08)!important;}
+.stats p, .statinfo span {color:#d9fff1!important;}
+.stats small {color:#8fe9cc!important;}
+.statinfo span:last-child {color:#6ff0c6!important;font-weight:700!important;text-shadow:0 0 8px rgba(31,211,155,.5)!important;}
+#respawn .stats input {background:#0e2422!important;color:#e9fff8!important;border:1px solid rgba(103,226,190,.4)!important;border-radius:6px!important;}
+#respawn .stats input:focus {border-color:#9affdb!important;box-shadow:0 0 0 2px rgba(84,217,171,.16)!important;outline:none!important;}
+#respawn .stats i.fa {display:none!important;}
                         #logo {position:relative!important;}
             #anon-logo {position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:100%;text-align:center;pointer-events:none;user-select:none;z-index:2;font-family:'Black Ops One','Orbitron','Arial Black',sans-serif;}
             #anon-logo .al-word {position:relative;display:inline-block;}
