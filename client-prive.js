@@ -1676,39 +1676,39 @@
                 `
             );
 
-            const del = createButton(
-                "✕",
-                () => {
-                    if (!confirm(`Delete preset "${name}"?`)) return;
+                const del = createButton(
+                    "✕",
+                    () => {
+                        if (!confirm(`Delete preset "${name}"?`)) return;
 
-                    const presets = readPresets();
+                        const presets = readPresets();
 
-                    delete presets[name];
-                    writePresets(presets);
+                        delete presets[name];
+                        writePresets(presets);
 
-                    renderPresets();
-                },
-                "padding:4px 8px;"
-            );
+                        renderPresets();
+                    },
+                    "padding:4px 8px;"
+                );
 
-            del.title = "Delete";
+                del.title = "Delete";
 
-            presetList.append(
-                el("div", "display:flex;gap:4px;margin-bottom:4px;", null, load, del)
-            );
-        }
-
-        if (shared.length) {
-            presetList.append(el('div', 'margin:12px 0 6px;color:#8edec4;font-weight:bold;', {textContent:'Shared presets'}));
-            for (const item of shared.slice(-1000).reverse()) {
-                if (!item || typeof item.name !== 'string' || !item.preset || typeof item.preset !== 'object') continue;
-                const button = createButton(item.name, () => loadPreset(item.name, nickBox.checked, sanitizePreset(item.preset)), 'width:100%;text-align:left;margin-bottom:4px;');
-                presetList.append(button);
+                presetList.append(
+                    el("div", "display:flex;gap:4px;margin-bottom:4px;", null, load, del)
+                );
             }
-        }
 
-        presetList.scrollTop = oldScroll;
-    }
+            if (shared.length) {
+                presetList.append(el('div', 'margin:12px 0 6px;color:#8edec4;font-weight:bold;', {textContent:'Shared presets'}));
+                for (const item of shared.slice(-1000).reverse()) {
+                    if (!item || typeof item.name !== 'string' || !item.preset || typeof item.preset !== 'object') continue;
+                    const button = createButton(item.name, () => loadPreset(item.name, nickBox.checked, sanitizePreset(item.preset)), 'width:100%;text-align:left;margin-bottom:4px;');
+                    presetList.append(button);
+                }
+            }
+
+            presetList.scrollTop = oldScroll;
+        }
 
         function addDataLine(parent, label, value) {
             const empty = value === null || value === undefined || value === "";
@@ -1738,37 +1738,37 @@
                 text-overflow:ellipsis;
                 white-space:nowrap;
             `,
-            { textContent: displayName, title: displayName }
-        );
+                { textContent: displayName, title: displayName }
+            );
 
-        // Mark script users (color + glow, otherwise emoji).
-        if (player.usesScript) {
-            const isSelf = markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid;
+            // Mark script users (color + glow, otherwise emoji).
+            if (player.usesScript) {
+                const isSelf = markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid;
 
-            const color = isSelf
-            ? cfg.colorSelf ? cfg.colorSelfColor : null
-            : OTHER_COLOR;
+                const color = isSelf
+                ? cfg.colorSelf ? cfg.colorSelfColor : null
+                : OTHER_COLOR;
 
-            if (color) {
-                name.style.color = color;
+                if (color) {
+                    name.style.color = color;
 
-                const g = isSelf ? cfg.glowSelfSize : OTHER_GLOW;
+                    const g = isSelf ? cfg.glowSelfSize : OTHER_GLOW;
 
-                if (g > 0) {
-                    name.style.textShadow =
-                        `0 0 ${g / 2}px ${color}, 0 0 ${g}px ${color}`;
+                    if (g > 0) {
+                        name.style.textShadow =
+                            `0 0 ${g / 2}px ${color}, 0 0 ${g}px ${color}`;
+                    }
+                } else {
+                    name.textContent = "🟢 " + displayName;
                 }
-            } else {
-                name.textContent = "🟢 " + displayName;
+
+                name.title += isSelf ? " (you)" : " (uses the script)";
             }
+            if (player.usesScript) window.__squadStyle.applyElement(name, window.__squadStyle.get(Number(player.id), player.name, markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid));
 
-            name.title += isSelf ? " (you)" : " (uses the script)";
-        }
-        if (player.usesScript) window.__squadStyle.applyElement(name, window.__squadStyle.get(Number(player.id), player.name, markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid));
-
-        const top = el(
-            "div",
-            `
+            const top = el(
+                "div",
+                `
                 display:flex;
                 align-items:center;
                 justify-content:space-between;
@@ -1783,36 +1783,36 @@
             })
         );
 
-        const card = el("div", "", { className: "sbp-card" }, top);
+            const card = el("div", "", { className: "sbp-card" }, top);
 
-        const data = el("div", "font-size:11px;line-height:1.5;word-break:break-word;");
+            const data = el("div", "font-size:11px;line-height:1.5;word-break:break-word;");
 
-        if (!player.custom || typeof player.custom !== "object") {
-            data.textContent = "No ECP / custom = null";
-            data.className = "sbp-muted";
+            if (!player.custom || typeof player.custom !== "object") {
+                data.textContent = "No ECP / custom = null";
+                data.className = "sbp-muted";
 
-            card.append(data);
+                card.append(data);
+
+                return card;
+            }
+
+            addDataLine(data, "Badge", player.badge);
+            addDataLine(data, "Finish", player.finish);
+            addDataLine(data, "Laser", player.laser);
+            addDataLine(data, "Hue", player.hue);
+
+            const useButton = createButton(
+                "Use as preset",
+                () => createPresetFromPlayer(player, nickBox.checked),
+                "width:100%;margin-top:6px;"
+            );
+
+            useButton.classList.add("sbp-green");
+
+            card.append(data, useButton);
 
             return card;
         }
-
-        addDataLine(data, "Badge", player.badge);
-        addDataLine(data, "Finish", player.finish);
-        addDataLine(data, "Laser", player.laser);
-        addDataLine(data, "Hue", player.hue);
-
-        const useButton = createButton(
-            "Use as preset",
-            () => createPresetFromPlayer(player, nickBox.checked),
-            "width:100%;margin-top:6px;"
-        );
-
-        useButton.classList.add("sbp-green");
-
-        card.append(data, useButton);
-
-        return card;
-    }
 
         function renderPlayers() {
             if (!playerList) return;
@@ -4194,11 +4194,22 @@
             function hide() { if (!visible) return; visible = false; canvas.style.display = 'none'; if (raf) { cancelAnimationFrame(raf); raf = 0; } }
             // The welcome menu form is only on screen in the menu (hidden during gameplay),
             // so its visibility is the reliable gate: the wallpaper never covers a live game.
+            // Läuft gerade ein Spiel (Survival/Team/...)? Dann auch der Todesbildschirm: kein Hintergrund.
+            function inGame() {
+                const s = window.module && window.module.exports && window.module.exports.settings;
+                if (!s) return false;
+                for (const key in s) {
+                    const c = s[key];
+                    if (c && c.mode && c.mode.id && c.mode.id !== 'welcome' && c.mode.game_info) return true;
+                }
+                return false;
+            }
             function inMenu() {
                 const c = document.getElementById('content');
                 if (!c) return false;
                 const r = c.getBoundingClientRect();
-                return r.width > 0 && r.height > 0 && getComputedStyle(c).visibility !== 'hidden';
+                if (!(r.width > 0 && r.height > 0 && getComputedStyle(c).visibility !== 'hidden')) return false;
+                return !inGame();
             }
             addEventListener('resize', () => { if (visible) layout(); });
             setInterval(() => { inMenu() ? show() : hide(); }, 400);
