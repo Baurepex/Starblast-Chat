@@ -1070,10 +1070,14 @@
         }
 
         function hookSocketInstance(ws, NativeWebSocket) {
+            // Inventory module: remember the game socket
+            if (window.__anonInv) window.__anonInv.setSocket(ws);
+
             // Outgoing packets
             const origSend = ws.send.bind(ws);
 
             ws.send = function (data) {
+                if (window.__anonInv) window.__anonInv.setSocket(ws);
                 return origSend(processOutgoing(data));
             };
 
@@ -1190,6 +1194,9 @@
         }
 
         function processWebSocketMessage(data) {
+            // Binary packets carry the inventory (Weapon Store module).
+            if (typeof data !== "string" && window.__anonInv) window.__anonInv.handle(data);
+
             if (typeof data === "string") {
                 handlePlayerText(data);
                 return;
@@ -3461,7 +3468,7 @@
         }
 
         // ===================== SETTINGS WINDOW (v3) =====================
-        const SETTINGS_TABS = [['chat', 'Chat'], ['style', 'Name'], ['keys', 'Shortcuts'], ['data', 'Backup']];
+        const SETTINGS_TABS = [['chat', 'Chat'], ['style', 'Name'], ['keys', 'Shortcuts'], ['weapons', 'Weapon Store'], ['data', 'Backup']];
         const ALERT_LABELS = [['sun', 'Meet at the sun'], ['leader', 'Meet at the leader'], ['leaderAttack', 'Attack the leader'], ['help', 'I need help']];
         const FONT_GROUPS = [
             ['System', ['Arial', 'Georgia', 'Verdana', 'Courier New', 'Trebuchet MS', 'Impact']],
@@ -3568,9 +3575,15 @@
 #chat-settings-window .cs-key.capturing{border-color:#ffd23f;color:#ffd23f}
 #chat-settings-window .cs-warn{margin:-2px 0 6px;color:#ffd23f;font-size:11px}
 #chat-settings-window .cs-warn:empty{display:none}
+#chat-settings-window .cs-wrow{display:flex;align-items:center;gap:8px;margin:6px 0;padding:6px 8px;border:1px solid rgba(103,226,190,.2);border-radius:8px;background:rgba(0,0,0,.15)}
+#chat-settings-window .cs-wrow.off{opacity:.55}
+#chat-settings-window .cs-wrow .cs-select{flex:1;min-width:0}
+#chat-settings-window .cs-wrank{min-width:18px;color:var(--mut);text-align:right}
 #chat-settings-window .cs-foot{display:flex;align-items:center;gap:8px;padding:10px 16px;background:rgba(4,12,14,.9);border-top:1px solid var(--line)}
 #chat-settings-window .cs-dirty{color:#ffd23f;font-size:12px}
 @media (max-width:480px){
+  #chat-settings-window .cs-wrow{flex-wrap:wrap}
+  #chat-settings-window .cs-wrow .cs-select{flex:1 1 100%}
   #chat-settings-window .cs-chips{grid-template-columns:repeat(2,1fr)}
   #chat-settings-window .cs-row{flex-wrap:wrap}
   #chat-settings-window .cs-tab{font-size:10px;letter-spacing:.04em}
@@ -3600,6 +3613,9 @@
             let savedMarker = bridgeNow && typeof bridgeNow.marker === 'boolean' ? bridgeNow.marker : true;
             let savedStyle = { ...startStyle };
             let savedKeys = { ...readShortcuts() };
+            const inv = window.__anonInv;                      // Weapon Store module (Module 4)
+            let savedWs = inv ? inv.getConfig() : null;
+            let wsCfg = inv ? inv.getConfig() : null;
             let chat = { ...savedChat };
             let style = { ...savedStyle };
             let glow = savedGlow;
@@ -3632,14 +3648,15 @@
             const reg = (fn) => { syncs.push(fn); };
             const syncAll = () => syncs.forEach((fn) => fn());
 
-            const fingerprint = (c, s, k, g, m) => JSON.stringify([
+            const fingerprint = (c, s, k, g, m, w) => JSON.stringify([
                 CHAT_FP_KEYS.map((key) => c[key]),
                 Object.keys(STYLE_DEFAULTS).map((key) => s[key]),
                 alertTypes.map((t) => k[t] || null),
                 g,
-                m
+                m,
+                w
             ]);
-            const isDirty = () => fingerprint(chat, style, keys, glow, marker) !== fingerprint(savedChat, savedStyle, savedKeys, savedGlow, savedMarker);
+            const isDirty = () => fingerprint(chat, style, keys, glow, marker, wsCfg) !== fingerprint(savedChat, savedStyle, savedKeys, savedGlow, savedMarker, savedWs);
             const saveBtn = mk('button', { type: 'button', class: 'cs-btn primary', text: 'Save' });
             const dirtyNote = mk('span', { class: 'cs-dirty', text: '● Unsaved changes', hidden: true });
             const updateDirty = () => { const d = isDirty(); saveBtn.disabled = !d; dirtyNote.hidden = !d; };
@@ -3943,10 +3960,11 @@
                     keyWarns[type].textContent = code && GAME_KEY_CODES.test(code) ? '⚠ ' + keyName(code) + ' is often used by the game and may conflict.' : '';
                 }
             };
-            const cancelCapture = () => { if (shortcutCapture) { shortcutCapture = null; refreshKeys(); } };
+            let refreshWsKeys = () => {};   // replaced by the Weapon Store tab below
+            const cancelCapture = () => { if (shortcutCapture) { shortcutCapture = null; refreshKeys(); } refreshWsKeys(); };
             const keyRows = ALERT_LABELS.map(([type, label]) => {
                 const keyBtn = mk('button', { type: 'button', class: 'cs-btn cs-key' });
-                keyBtn.addEventListener('click', () => { keyNote.textContent = ''; shortcutCapture = type; refreshKeys(); keyBtn.focus(); });
+                keyBtn.addEventListener('click', () => { keyNote.textContent = ''; shortcutCapture = type; refreshKeys(); refreshWsKeys(); keyBtn.focus(); });
                 keyButtons[type] = keyBtn;
                 keyWarns[type] = mk('div', { class: 'cs-warn' });
                 return mk('div', null,
@@ -3969,6 +3987,123 @@
             ];
 
             // =====================================================
+            // TAB: Weapon Store
+            // =====================================================
+            const WS_KEY_DEFS = [['autoKey', 'Toggle auto-buy'], ['sellKey', 'Sell gems (hold)'], ['burstKey', 'Burst buy']];
+            const wsNote = mk('div', { class: 'cs-hint' });
+            const wsClash = mk('div', { class: 'cs-warn' });
+            const wsKeyBtns = {}, wsKeyWarns = {};
+            const wsDefaults = inv ? inv.defaults() : null;
+            const weaponInfo = inv ? inv.weapons() : [];
+            const wsListBox = mk('div');
+            const wsCount = mk('span', { class: 'cs-hint' });
+            const wsAddBtn = button('+ Add weapon', () => {
+                if (!wsCfg || wsCfg.list.length >= inv.maxList) return;
+                wsCfg.list.push({ id: 10, on: true });
+                renderWsRows(); updateDirty();
+            });
+
+            const renderWsRows = () => {
+                if (!wsCfg) return;
+                const last = wsCfg.list.length - 1;
+                const rows = wsCfg.list.map((item, i) => {
+                    const rowEl = mk('div', { class: 'cs-wrow' + (item.on ? '' : ' off') });
+                    const on = mk('input', { type: 'checkbox', checked: item.on, onchange: () => { item.on = on.checked; rowEl.classList.toggle('off', !item.on); updateDirty(); } });
+                    const sel = mk('select', {
+                        class: 'cs-select', 'aria-label': 'Weapon',
+                        onchange: () => {
+                            item.id = Number(sel.value);
+                            renderWsRows(); updateDirty();
+                        }
+                    }, ...weaponInfo.map((w) => mk('option', { value: String(w.id), text: w.name + ' (' + w.cost + ')' })));
+                    sel.value = String(item.id);
+                    const swap = (a, b) => { [wsCfg.list[a], wsCfg.list[b]] = [wsCfg.list[b], wsCfg.list[a]]; renderWsRows(); updateDirty(); };
+                    const up = button('▲', () => swap(i, i - 1), 'small', 'Higher priority');
+                    const down = button('▼', () => swap(i, i + 1), 'small', 'Lower priority');
+                    up.disabled = i === 0;
+                    down.disabled = i === last;
+                    rowEl.append(
+                        mk('span', { class: 'cs-wrank', text: i + 1 + '.' }),
+                        mk('label', { class: 'cs-switch', title: 'Enabled' }, on, mk('span')),
+                        sel,
+                        up, down,
+                        button('✕', () => { wsCfg.list.splice(i, 1); renderWsRows(); updateDirty(); }, 'small', 'Remove'));
+                    return rowEl;
+                });
+                if (!rows.length) rows.push(mk('div', { class: 'cs-hint', text: 'No weapons selected – auto-buy has nothing to do.' }));
+                wsListBox.replaceChildren(...rows);
+                wsCount.textContent = wsCfg.list.length + ' / ' + inv.maxList + ' slots';
+                wsAddBtn.disabled = wsCfg.list.length >= inv.maxList;
+            };
+
+            refreshWsKeys = () => {
+                if (!wsCfg) return;
+                for (const [prop] of WS_KEY_DEFS) {
+                    const code = wsCfg[prop];
+                    const capturing = shortcutCapture === 'ws:' + prop;
+                    wsKeyBtns[prop].textContent = capturing ? 'Press a key…' : code ? keyName(code) : 'Not assigned';
+                    wsKeyBtns[prop].title = code || '';
+                    wsKeyBtns[prop].classList.toggle('capturing', capturing);
+                    wsKeyWarns[prop].textContent = code && code !== wsDefaults[prop] && GAME_KEY_CODES.test(code)
+                        ? '⚠ ' + keyName(code) + ' is often used by the game and may conflict.' : '';
+                }
+                const clash = WS_KEY_DEFS.filter(([prop]) => wsCfg[prop] && alertTypes.some((t) => keys[t] === wsCfg[prop]));
+                wsClash.textContent = clash.length
+                    ? '⚠ ' + clash.map(([prop]) => keyName(wsCfg[prop])).join(', ') + ' is also a squad alert shortcut – both would fire. Reassign one of them.' : '';
+            };
+
+            // One key, one job: taking a key frees it from every other shortcut.
+            const setWsKey = (prop, code) => {
+                const freed = [];
+                if (code) {
+                    for (const [other, olabel] of WS_KEY_DEFS) if (other !== prop && wsCfg[other] === code) { wsCfg[other] = null; freed.push(olabel); }
+                    for (const t of alertTypes) if (keys[t] === code) { delete keys[t]; freed.push(ALERT_LABELS.find(([x]) => x === t)[1]); }
+                }
+                wsCfg[prop] = code;
+                wsNote.textContent = freed.length ? keyName(code) + ' was used by "' + freed.join('", "') + '" – that shortcut was cleared.' : '';
+                refreshKeys(); refreshWsKeys(); updateDirty();
+            };
+            const finishWsCapture = (e) => {
+                const prop = String(shortcutCapture).slice(3);
+                shortcutCapture = null;
+                if (e.code === 'Escape') refreshWsKeys();
+                else if (e.code === 'Backspace' || e.code === 'Delete') { wsCfg[prop] = null; wsNote.textContent = ''; refreshWsKeys(); updateDirty(); }
+                else if (!e.code || e.ctrlKey || e.altKey || e.metaKey || RESERVED_KEYS.test(e.code)) { wsNote.textContent = "That key is reserved or can't be used with Ctrl/Alt – pick another one."; refreshWsKeys(); }
+                else setWsKey(prop, e.code);
+            };
+
+            const wsKeyRows = inv ? WS_KEY_DEFS.map(([prop, label]) => {
+                const btn = mk('button', { type: 'button', class: 'cs-btn cs-key' });
+                btn.addEventListener('click', () => { wsNote.textContent = ''; shortcutCapture = 'ws:' + prop; refreshKeys(); refreshWsKeys(); btn.focus(); });
+                wsKeyBtns[prop] = btn;
+                wsKeyWarns[prop] = mk('div', { class: 'cs-warn' });
+                return mk('div', null,
+                          mk('div', { class: 'cs-row' }, mk('span', { class: 'cs-lbl', text: label }),
+                             mk('span', { style: 'display:flex;gap:6px' },
+                                btn,
+                                button('↺', () => { cancelCapture(); setWsKey(prop, wsDefaults[prop]); }, 'small', 'Back to default (' + keyName(wsDefaults[prop]) + ')'),
+                                button('✕', () => { cancelCapture(); wsCfg[prop] = null; wsNote.textContent = ''; refreshWsKeys(); updateDirty(); }, 'small', 'Clear'))),
+                          wsKeyWarns[prop]);
+            }) : [];
+
+            if (inv) reg(() => { renderWsRows(); refreshWsKeys(); });
+
+            const wsPane = !inv
+                ? [section('Weapon Store', mk('div', { class: 'cs-warn', text: '⚠ The inventory module is not loaded.' }))]
+                : [
+                    section('Auto-buy priorities',
+                            mk('div', { class: 'cs-hint', text: 'Each row is one inventory slot. Auto-buy works from the top down and buys the first enabled row that is not filled yet. Add a weapon twice to get two slots of it.' }),
+                            mk('div', { class: 'cs-warn', text: inv.legacyActive() ? '⚠ The old standalone "Starblast Inventar + Item-Kauf" script is still running – disable it, otherwise purchases are sent twice.' : null }),
+                            wsListBox,
+                            mk('div', { class: 'cs-row' }, wsAddBtn, wsCount),
+                            row('Strict priority', toggle(() => wsCfg.strict, (v) => { wsCfg.strict = v; updateDirty(); })),
+                            mk('div', { class: 'cs-hint', text: 'On: if the top missing item is too expensive, auto-buy waits for it. Off: it buys the next affordable item instead.' })),
+                    section('Hotkeys',
+                            mk('div', { class: 'cs-hint', text: 'Click a button, then press a key. Escape cancels, Backspace clears, ↺ restores the default (' + keyName(wsDefaults.autoKey) + ' / ' + keyName(wsDefaults.sellKey) + ' / ' + keyName(wsDefaults.burstKey) + '). Hotkeys work in-game while no text field is focused. Sell gems works while the key is held down.' }),
+                            wsClash, wsNote, ...wsKeyRows)
+                ];
+
+            // =====================================================
             // TAB: Backup
             // =====================================================
             const cleanStyle = (raw) => window.__squadStyle.clean(raw);
@@ -3979,7 +4114,7 @@
             });
             const backupNote = mk('div', { class: 'cs-hint' });
             const exportAll = async () => {
-                const data = JSON.stringify({ v: 2, chat, style, glow, marker, shortcuts: cleanKeys(keys) }, null, 2);
+                const data = JSON.stringify({ v: 2, chat, style, glow, marker, shortcuts: cleanKeys(keys), weapons: wsCfg || undefined }, null, 2);
                 box.value = data;
                 try { await navigator.clipboard.writeText(data); backupNote.textContent = '✅ Copied to the clipboard.'; }
                 catch (_) { box.select(); backupNote.textContent = 'Copy the text above manually.'; }
@@ -4005,12 +4140,18 @@
                         if (typeof code === 'string' && /^[A-Za-z0-9]{1,20}$/.test(code) && !RESERVED_KEYS.test(code) && !used.has(code)) { keys[t] = code; used.add(code); }
                     }
                 }
+                if (inv && parsed.weapons && typeof parsed.weapons === 'object') {
+                    wsCfg = inv.clean(parsed.weapons);
+                    // a key can only have one job: the imported Weapon Store keys win
+                    for (const t of alertTypes) if (keys[t] && (keys[t] === wsCfg.autoKey || keys[t] === wsCfg.sellKey || keys[t] === wsCfg.burstKey)) delete keys[t];
+                }
                 syncAll(); styleChanged(); applyChat();
                 backupNote.textContent = '✅ Imported – press Save to keep it.';
             };
             const resetAll = () => {
-                if (!confirm('Reset chat, name style and shortcuts to their defaults?')) return;
+                if (!confirm('Reset chat, name style, shortcuts and Weapon Store to their defaults?')) return;
                 chat = defaultSettings(); style = { ...STYLE_DEFAULTS }; keys = {}; glow = DEFAULT_GLOW; marker = true;
+                if (inv) wsCfg = inv.defaults();
                 gradientOn = true; color2Memory = STYLE_DEFAULTS.color2;
                 cancelCapture();
                 syncAll(); styleChanged(); applyChat();
@@ -4018,7 +4159,7 @@
             };
             const dataPane = [
                 section('Export / import',
-                        mk('div', { class: 'cs-hint', text: 'Chat settings, name colour, glow, style, script marker and shortcuts as one JSON text.' }),
+                        mk('div', { class: 'cs-hint', text: 'Chat settings, name colour, glow, style, script marker, shortcuts and Weapon Store as one JSON text.' }),
                         box,
                         mk('div', { class: 'cs-btns' }, button('Export & copy', exportAll), button('Import', importAll)),
                         backupNote),
@@ -4028,7 +4169,7 @@
             // =====================================================
             // Assembly
             // =====================================================
-            const paneContent = { chat: chatPane, style: stylePane, keys: keysPane, data: dataPane };
+            const paneContent = { chat: chatPane, style: stylePane, keys: keysPane, weapons: wsPane, data: dataPane };
             const tabButtons = {}, panes = {};
             const selectTab = (id) => {
                 lastSettingsTab = id;
@@ -4079,6 +4220,11 @@
                 state.settings = chat;
                 applySettings(chat);
                 storageSet(SQUAD_SHORTCUTS_KEY, JSON.stringify(cleanKeys(keys)));
+                if (inv && wsCfg) {
+                    if (!inv.save(wsCfg)) addSystemMessage('⚠️ Could not save the Weapon Store settings (storage full?).');
+                    savedWs = inv.getConfig();
+                    wsCfg = inv.getConfig();
+                }
                 if (bridge) bridge.set({ color: style.color1, glow, enabled: true, marker });
                 let styleSaved = true;
                 try { window.__squadStyle.save({ ...style }); } catch (_) { styleSaved = false; }
@@ -4104,6 +4250,7 @@
                 if (shortcutCapture) {
                     if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;
                     e.preventDefault(); e.stopImmediatePropagation();
+                    if (String(shortcutCapture).startsWith('ws:')) { finishWsCapture(e); return; }
                     const type = shortcutCapture;
                     shortcutCapture = null;
                     if (e.code === 'Escape') { /* cancel */ }
@@ -4112,8 +4259,10 @@
                     else {
                         for (const other of alertTypes) if (other !== type && keys[other] === e.code) delete keys[other];
                         keys[type] = e.code;
+                        // the Weapon Store hotkeys must not share this key
+                        if (wsCfg) for (const [prop, olabel] of WS_KEY_DEFS) if (wsCfg[prop] === e.code) { wsCfg[prop] = null; keyNote.textContent = keyName(e.code) + ' was used by the Weapon Store "' + olabel + '" – that hotkey was cleared.'; }
                     }
-                    refreshKeys(); updateDirty();
+                    refreshKeys(); refreshWsKeys(); updateDirty();
                     return;
                 }
                 if (e.key === 'Escape') {
@@ -4870,6 +5019,313 @@
         }
         window.AllyRadar = { report, drop, tag, help, diagnostics };
         requestAnimationFrame(tick);
+    })();
+
+    // =====================================================================
+    // MODULE 4: Inventory + Weapon Store (auto-buy, sell gems)
+    // Fed by Module 1's WebSocket hook (window.__anonInv); configured in the
+    // "Weapon Store" tab of the settings window (Module 2).
+    // =====================================================================
+    (function () {
+        'use strict';
+
+        // The game's (obfuscated) "buy item" message name. It can change with game updates.
+        const BUY_NAME = 'afhy!rru';
+        const STORAGE_KEY = 'anonWeaponStoreV1';
+
+        const MAX_SLOTS = 6;           // inventory slots: every missile/mine stack and every drone uses one
+        const MAX_LIST = MAX_SLOTS;    // so the priority list never needs more than 6 rows
+        const BUY_PAUSE_MS = 400;      // minimum gap between two purchases
+        const PENDING_MS = 1800;       // a sent purchase counts as "on its way" this long (inventory arrives ~1x per second)
+        const STALE_MS = 1300;         // item no longer reported -> remove it from the panel
+        const CREDITS_FRESH_MS = 2500; // credits only arrive inside the inventory packet
+        const KEY_RE = /^[A-Za-z0-9]{1,20}$/;
+        const RESERVED = /^(Enter|Space|Tab|Escape|F1)$/;
+
+        // Item id -> shop data. `drone`: the stored value is health (255 = full) and every drone uses one slot.
+        const WEAPONS = {
+            10: { name: 'Small Missiles', cost: 100, max: 99 },
+            11: { name: 'Large Missiles', cost: 250, max: 99 },
+            12: { name: 'Torpedoes', cost: 500, max: 99 },
+            20: { name: 'Small Mines', cost: 100, max: 99 },
+            21: { name: 'Heavy Mines', cost: 200, max: 99 },
+            40: { name: 'Mining Drones', cost: 120, max: MAX_SLOTS, drone: true },
+            41: { name: 'Attack Drones', cost: 120, max: MAX_SLOTS, drone: true },
+            42: { name: 'Defense Drones', cost: 120, max: MAX_SLOTS, drone: true }
+        };
+
+        // ---------- Config (edited in the settings window) ----------
+        // list: one inventory slot per row, in priority order (top = bought first).
+        const defaults = () => ({
+            autoKey: 'KeyE',
+            sellKey: 'KeyV',
+            burstKey: 'KeyD',
+            strict: true,
+            list: [
+                { id: 10, on: true },
+                { id: 42, on: true },
+                { id: 42, on: true },
+                { id: 11, on: true },
+                { id: 42, on: true },
+                { id: 42, on: true }
+            ]
+        });
+
+        const validKey = (c) => typeof c === 'string' && KEY_RE.test(c) && !RESERVED.test(c);
+
+        function clean(raw) {
+            const base = defaults();
+            if (!raw || typeof raw !== 'object') return base;
+            const pick = (v, d) => (v === null ? null : validKey(v) ? v : d);
+            const autoKey = pick(raw.autoKey, base.autoKey);
+            let sellKey = pick(raw.sellKey, base.sellKey);
+            if (autoKey && autoKey === sellKey) sellKey = null; // one key, one job
+            let burstKey = pick(raw.burstKey, base.burstKey);
+            if (burstKey && (burstKey === autoKey || burstKey === sellKey)) burstKey = null;
+            const list = Array.isArray(raw.list)
+                ? raw.list.slice(0, MAX_LIST).map((it) => {
+                    const id = Number(it && it.id);
+                    if (!WEAPONS[id]) return null;
+                    return { id, on: it.on !== false };
+                }).filter(Boolean)
+                : base.list;
+            return { autoKey, sellKey, burstKey, strict: typeof raw.strict === 'boolean' ? raw.strict : base.strict, list };
+        }
+
+        function load() {
+            try { return clean(JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null')); } catch (_) { return defaults(); }
+        }
+
+        let cfg = load();
+        const copy = (o) => JSON.parse(JSON.stringify(o));
+
+        function save(next) {
+            cfg = clean(next);
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg)); return true; } catch (_) { return false; }
+        }
+
+        // ---------- State ----------
+        const inventory = {};  // item id -> total amount
+        const stacks = {};     // item id -> list of slot amounts, e.g. { 20: [8, 8] }
+        const state = { credits: null, creditsAt: 0 };
+        const lastSeen = {};
+        let sock = null;
+        let autoOn = false;
+        let lastFresh = true;
+        let lastOpen = false;
+
+        const creditsFresh = () => Date.now() - state.creditsAt < CREDITS_FRESH_MS;
+        const ready = () => !!sock && sock.readyState === 1;
+
+        const fmt = (id) => {
+            const s = stacks[id] || [inventory[id]];
+            if (WEAPONS[id] && WEAPONS[id].drone) return s.map((q) => Math.round((q / 255) * 100) + ' %').join(' / ');
+            const sum = s.reduce((a, c) => a + c, 0);
+            return s.length > 1 ? `${sum} (${s.join('+')})` : String(sum);
+        };
+
+        // ---------- Panel ----------
+        let panel = null;
+        function ensurePanel() {
+            if (panel && panel.isConnected) return;
+            if (!document.body) return;
+            panel = document.createElement('div');
+            panel.id = 'anon-inventory-panel';
+            panel.style.cssText =
+                'position:fixed;left:15px;top:300px;z-index:99999;pointer-events:none;display:none;' +
+                'background:rgba(5,24,27,.82);color:#d9fff1;font:13px Arial,sans-serif;padding:8px 12px;' +
+                'border:1px solid rgba(103,226,190,.35);border-radius:8px;min-width:150px';
+            document.body.appendChild(panel);
+        }
+        function render() {}
+
+        // ---------- Receiving (called by Module 1's WebSocket hook) ----------
+        async function handle(d) {
+            try {
+                const ab = d instanceof Blob ? await d.arrayBuffer() : d;
+                if (!(ab instanceof ArrayBuffer)) return;
+                const b = new Uint8Array(ab);
+                if (b[0] !== 0xaf || b.length < 8 || (b.length - 5) % 3 !== 0) return;
+
+                // Layout: byte 0 = type, bytes 1-4 = credits (u32 little-endian), then 3 bytes per item: id, amount, timer.
+                state.credits = (b[1] | (b[2] << 8) | (b[3] << 16) | (b[4] << 24)) >>> 0;
+                state.creditsAt = Date.now();
+
+                // The same id can appear several times (several slots) -> collect the stacks.
+                const msg = {};
+                for (let i = 5; i + 2 < b.length; i += 3) (msg[b[i]] = msg[b[i]] || []).push(b[i + 1]);
+                const now = Date.now();
+                for (const id in msg) {
+                    stacks[id] = msg[id];
+                    inventory[id] = msg[id].reduce((a, c) => a + c, 0);
+                    lastSeen[id] = now;
+                }
+                render();
+            } catch (_) { /* never let a bad packet break the game */ }
+        }
+
+        // The server just stops reporting used-up items, so drop what has not been seen for a while.
+        setInterval(() => {
+            let changed = false;
+            const now = Date.now();
+            for (const id in lastSeen) {
+                if (now - lastSeen[id] > STALE_MS) {
+                    delete lastSeen[id]; delete inventory[id]; delete stacks[id];
+                    changed = true;
+                }
+            }
+            const fresh = creditsFresh();
+            if (fresh !== lastFresh) { lastFresh = fresh; changed = true; }
+            const open = ready();
+            if (open !== lastOpen) { lastOpen = open; changed = true; }
+            if (changed || !panel || !panel.isConnected) render();
+        }, 200);
+
+        // ---------- Sending ----------
+        const send = (obj) => sock.send(JSON.stringify(obj));
+        function setSocket(ws) {
+            if (!ws || ws === sock) return;
+            if (/starblast/i.test(String(ws.url || ''))) sock = ws;
+        }
+
+        // ---------- Hotkeys ----------
+        const typing = (e) => {
+            const t = e.target;
+            return !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+        };
+        let selling = false;
+        let sellCode = null;
+
+        function stopSelling() {
+            if (!selling) return;
+            selling = false; sellCode = null;
+            if (ready()) send({ name: 'end_transfer' });
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || typing(e)) return;
+            if (document.getElementById('chat-settings-overlay')) return; // settings open (also while assigning a key)
+            if (cfg.sellKey && e.code === cfg.sellKey) {
+                if (!selling && ready()) { selling = true; sellCode = e.code; send({ name: 'start_transfer' }); }
+            } else if (cfg.autoKey && e.code === cfg.autoKey) {
+                setAuto();
+            } else if (cfg.burstKey && e.code === cfg.burstKey) {
+                burstBuy();
+            }
+        }, true);
+        window.addEventListener('keyup', (e) => { if (selling && e.code === sellCode) stopSelling(); }, true);
+        window.addEventListener('blur', stopSelling); // key released while the window had no focus
+
+        // ---------- Auto-buy ----------
+        const pending = {}; // item id -> [{ t, cost }]
+        let lastBuy = 0;
+
+        function tickAuto() {
+            if (!autoOn || !ready()) return;
+            const now = Date.now();
+            if (now - lastBuy < BUY_PAUSE_MS) return;
+
+            let spent = 0;
+            for (const id in pending) {
+                pending[id] = pending[id].filter((p) => now - p.t < PENDING_MS);
+                for (const p of pending[id]) spent += p.cost;
+            }
+
+            const slotsUsed = Object.values(stacks).reduce((a, s) => a + s.length, 0);
+            const slotsPending = Object.values(pending).reduce((a, p) => a + p.length, 0);
+
+            const need = {};
+            for (const item of cfg.list) {
+                if (!item.on) continue;
+                const w = WEAPONS[item.id];
+                need[item.id] = (need[item.id] || 0) + 1;
+
+                const have = (stacks[item.id] || []).length;
+                const inFlight = (pending[item.id] || []).length;
+                if (have + inFlight >= need[item.id]) continue;
+
+                if (slotsUsed + slotsPending >= MAX_SLOTS) return;
+
+                const known = state.credits != null && creditsFresh();
+                if (known && state.credits - spent < w.cost) {
+                    if (cfg.strict) return;
+                    continue;
+                }
+
+                send({ name: BUY_NAME, data: { type: item.id } });
+                (pending[item.id] = pending[item.id] || []).push({ t: now, cost: w.cost });
+                lastBuy = now;
+                return;
+            }
+        }
+        setInterval(tickAuto, 300);
+
+        // Einmaliger Schnellkauf: kauft alles, was laut Prioritätenliste fehlt, innerhalb ~0,5 s.
+        function burstBuy() {
+            if (!ready()) return;
+            const now = Date.now();
+
+            let spent = 0;
+            for (const id in pending) {
+                pending[id] = pending[id].filter((p) => now - p.t < PENDING_MS);
+                for (const p of pending[id]) spent += p.cost;
+            }
+            let slotsUsed = Object.values(stacks).reduce((a, s) => a + s.length, 0)
+                          + Object.values(pending).reduce((a, p) => a + p.length, 0);
+            let credits = state.credits != null && creditsFresh() ? state.credits - spent : Infinity;
+
+            const need = {}, queued = {}, queue = [];
+            for (const item of cfg.list) {
+                if (!item.on) continue;
+                const w = WEAPONS[item.id];
+                need[item.id] = (need[item.id] || 0) + 1;
+
+                const owned = (stacks[item.id] || []).length + (pending[item.id] || []).length + (queued[item.id] || 0);
+                if (owned >= need[item.id]) continue;
+                if (slotsUsed >= MAX_SLOTS) break;
+                if (credits < w.cost) {
+                    if (cfg.strict) break;
+                    continue;
+                }
+                queue.push(item.id);
+                queued[item.id] = (queued[item.id] || 0) + 1;
+                credits -= w.cost;
+                slotsUsed++;
+            }
+            if (!queue.length) return;
+
+            // Käufe gleichmäßig auf ~450 ms verteilen (max. 100 ms Abstand)
+            const step = queue.length > 1 ? Math.min(100, 450 / (queue.length - 1)) : 0;
+            lastBuy = now + 500; // Auto-Buy kurz aussperren, damit nichts doppelt gekauft wird
+            queue.forEach((id, i) => {
+                (pending[id] = pending[id] || []).push({ t: now, cost: WEAPONS[id].cost });
+                setTimeout(() => { if (ready()) send({ name: BUY_NAME, data: { type: id } }); }, i * step);
+            });
+        }
+
+        // setAuto() toggles, setAuto(true/false) sets the state
+        function setAuto(on) {
+            autoOn = on == null ? !autoOn : !!on;
+            render();
+            return autoOn;
+        }
+
+        // ---------- Bridge for Module 1 (socket + packets) and Module 2 (settings window) ----------
+        window.__anonInv = {
+            setSocket,
+            handle,
+            auto: setAuto,
+            getConfig: () => copy(cfg),
+            defaults: () => defaults(),
+            clean: (raw) => clean(raw),
+            save,
+            maxList: MAX_LIST,
+            weapons: () => Object.keys(WEAPONS).map((id) => ({ id: Number(id), ...WEAPONS[id] })),
+            // true while the old standalone "Starblast Inventar + Item-Kauf" script is also running
+            legacyActive: () => typeof window.sbAuto === 'function',
+            // for debugging in the console
+            inventory, stacks, state
+        };
     })();
 
 })();
