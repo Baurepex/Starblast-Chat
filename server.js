@@ -7,6 +7,9 @@
  * Environment-Variablen (in Render unter "Environment" setzen):
  *   CODES            Pflicht. Kommagetrennte Zugangscodes, je 9 Zeichen (A-Z, 0-9)
  *   ALLOWED_ORIGINS  Optional. Standard: https://starblast.io
+ *   SHOW_ALLY_ARROWS Optional. true/false. Standard: true
+ *                    Schaltet die Ally-Pfeile am Bildschirmrand ein/aus.
+ *                    Allys auf dem Radar/der Minimap bleiben immer sichtbar.
  *   PORT             Wird von Render automatisch gesetzt
  */
 
@@ -48,6 +51,13 @@ const MAX_FAILS_PER_IP = 5;
 const IP_BAN_MS = 10 * 60 * 1000;
 // Special ECP keys (ein-/ausschaltbar)
 const SPECIAL_ECP_ENABLED = String(process.env.SPECIAL_ECP_ENABLED || 'false').toLowerCase() === 'true';
+
+// Ally-Pfeile am Bildschirmrand (Render -> Environment: SHOW_ALLY_ARROWS = true | false).
+// Standard ist true. Als "aus" gelten: false, 0, no, off (Groß-/Kleinschreibung egal).
+// Das Radar/die Minimap ist davon nicht betroffen.
+const SHOW_ALLY_ARROWS = !['false', '0', 'no', 'off'].includes(
+  String(process.env.SHOW_ALLY_ARROWS == null ? 'true' : process.env.SHOW_ALLY_ARROWS).trim().toLowerCase()
+);
 
 // Format: srcchamp=958a6-df91f,anderesbadge=xxxxx-xxxxx
 const SPECIAL_ECP_KEYS = {};
@@ -248,6 +258,9 @@ io.on('connection', (socket) => {
     users.set(socket.id, { username });
 
     socket.emit('verifySuccess', { message: 'Verified' });
+    // Server-Einstellungen für den Client (kommt vor welcome/allyPos an).
+    // Client-Brücke: window.__allyEdgeArrows = (data.edgeArrows !== false)
+    socket.emit('radarSettings', { edgeArrows: SHOW_ALLY_ARROWS });
     socket.emit('nameStyles', [...users.entries()].filter(([id,u]) => id !== socket.id && u.nameStyle).map(([id,u]) => ({id, name:u.styleName || u.username, gid:u.gid, style:u.nameStyle})));
     socket.emit('welcome', {
       onlineUsers: [...users.values()].map((u) => u.username),
@@ -390,7 +403,7 @@ io.on('connection', (socket) => {
 
 // ---------- Start / Shutdown ----------
 server.listen(PORT, () => {
-  console.log('Chat server listening on port ' + PORT + ' (' + VALID_CODES.size + ' code(s) loaded)');
+  console.log('Chat server listening on port ' + PORT + ' (' + VALID_CODES.size + ' code(s) loaded, ally edge arrows: ' + (SHOW_ALLY_ARROWS ? 'on' : 'off') + ')');
 });
 
 function shutdown() {
