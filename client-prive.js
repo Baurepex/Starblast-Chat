@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         Anon Client
+// @name         Anon Client (geordnet)
 // @namespace    Anonymous
 // @version      1.2
 // @description  Have fun
@@ -9,9 +9,56 @@
 // @run-at       document-start
 // @grant        none
 // ==/UserScript==
+/* ════════════════════════════════════════════════════════════════════
+ * INHALT  (automatisch von build.js erzeugt – bitte nicht von Hand ändern;
+ *          Änderungen gehören in die Dateien in src/)
+ * Zum Springen: nach  BLOCK: <Name>  suchen.
+ *
+ *     54  Spiel-Seite patchen                                 01_bootstrap/page-patch.js
+ *    102  Self-Tag                                            01_bootstrap/self-tag.js
+ *    182  Namensstile (Farbe, Glow, Schrift)                  02_name-styles/name-styles.js
+ *    313  Kern (Log/Debug)                                    03_anonymous-panel/core.js
+ *    336  Spezielle ECP-Keys                                  03_anonymous-panel/ecp-keys.js
+ *    400  Namens-Markierung (unsichtbare Zeichen)             03_anonymous-panel/markers.js
+ *    530  Eigener Name (Farbe/Glow-Einstellung)               03_anonymous-panel/own-name.js
+ *    605  Schiffs-Presets                                     03_anonymous-panel/presets.js
+ *   1042  Spieler-Erkennung                                   03_anonymous-panel/players.js
+ *   1352  Namen einfärben (Canvas-Hook)                       03_anonymous-panel/canvas-names.js
+ *   1533  WebSocket-Hook                                      03_anonymous-panel/websocket-hook.js
+ *   1742  Panel-Gerüst (ANONYMOUS-Button, Tabs, CSS)          03_anonymous-panel/panel-ui.js
+ *   2065  Survival-Timer am Button                            03_anonymous-panel/survival-timer.js
+ *   2135  Start (alles zusammenschalten)                      03_anonymous-panel/startup.js
+ *   2204  Spiel-Theme (Menü-Stil, Logo, Store)                04_game-theme/game-theme.js
+ *   2565  Foxie-Canvas-Skin                                   05_foxie-skin/canvas-skin.js
+ *   2859  Chat-Kern (Konstanten, State, Storage)              06_chat/chat-core.js
+ *   2948  Chat-Einstellungen (Daten)                          06_chat/chat-settings.js
+ *   3053  Nachrichten anzeigen                                06_chat/chat-messages.js
+ *   3126  Squad-Alerts                                        06_chat/squad-alerts.js
+ *   3169  Server-Verbindung (Socket.IO)                       06_chat/server-connection.js
+ *   3427  Chatbox (UI + Eingabe)                              06_chat/chatbox.js
+ *   3687  Chatbox-Position/Größe                              06_chat/chat-layout.js
+ *   3835  Einstellungsfenster (/settings)                     06_chat/settings-window.js
+ *   4710  Menü-Hintergrund (Falling Code)                     06_chat/wallpaper.js
+ *   4786  Chat-Start/Stop + Menü-Eintrag                      06_chat/chat-start.js
+ *   4918  Ally-Radar                                          07_ally-radar/radar.js
+ *   5477  Inventar + Weapon-Store (Auto-Buy, Gems verkaufen)  08_inventory/inventory.js
+ *
+ * Hinweis: Kommentare im Code, die „Modul 1/2/3/4“ nennen, meinen:
+ *   Modul 1 = 03_anonymous-panel   Modul 2 = 06_chat
+ *   Modul 3 = 07_ally-radar        Modul 4 = 08_inventory
+ * ════════════════════════════════════════════════════════════════════ */
+
 (async function () {
+
+    // ╔══════════════════════════════════════════════════════════════════════
+    // ║ BLOCK: Spiel-Seite patchen
+    // ║ Datei: 01_bootstrap/page-patch.js    Bereich: Start
+    // ║ Lädt starblast.io selbst, patcht den Spielcode (Store-Farben, Kleinschreibung, leere ECPs) und schreibt die Seite neu.
+    // ╚══════════════════════════════════════════════════════════════════════
+
     'use strict';
     if (localStorage.getItem('selftag') === null) localStorage.setItem('selftag', 'true');
+
     try {
         const response = await fetch('https://starblast.io/');
         if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -50,6 +97,13 @@
 
         document.open(); document.write(src); document.close();
     } catch (error) { console.error('[Starblast client] Game patch failed:', error); return; }
+
+    // ╔══════════════════════════════════════════════════════════════════════
+    // ║ BLOCK: Self-Tag
+    // ║ Datei: 01_bootstrap/self-tag.js    Bereich: Start
+    // ║ Markiert das eigene Schiff im Spiel (injectSelfTag).
+    // ╚══════════════════════════════════════════════════════════════════════
+
     function injectSelfTag() {
         let shipTagClass, updateMethodKey;
         for (const n in window)
@@ -121,10 +175,17 @@
                     }
             } catch (_) {}
     }
+
     setTimeout(injectSelfTag, 1100);
 
-
-
+    // ╔══════════════════════════════════════════════════════════════════════
+    // ║ BLOCK: Namensstile (Farbe, Glow, Schrift)
+    // ║ Datei: 02_name-styles/name-styles.js    Bereich: Start
+    // ║ window.__squadStyle: speichert, validiert und zeichnet Namensstile (eigene + die anderer Client-Nutzer).
+    // ║
+    // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+    // ║   setzt:  window.__squadStyle
+    // ╚══════════════════════════════════════════════════════════════════════
 
     // Cosmetic styles are local to the client and shared only through the verified chat.
     window.__squadStyle = (() => {
@@ -245,15 +306,23 @@
         };
     })();
 
-    // =====================================================================
-    // MODULE 1: Ship Presets + Player Capture
-    // =====================================================================
+    // ▓▓▓ BEREICH: Anonymous-Panel (eigener Scope) ▓▓▓
     (function () {
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Kern (Log/Debug)
+        // ║ Datei: 03_anonymous-panel/core.js    Bereich: Anonymous-Panel
+        // ║ Allererste Zeilen des Bereichs: use strict, TAG, DEBUG-Schalter, log() und debug().
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   DEBUG  ← canvas-names.js, websocket-hook.js
+        // ║   TAG  ← presets.js, startup.js
+        // ║   debug  ← ecp-keys.js, players.js, canvas-names.js, websocket-hook.js, startup.js
+        // ║   log  ← presets.js, canvas-names.js, websocket-hook.js, panel-ui.js, startup.js
+        // ╚══════════════════════════════════════════════════════════════════════
+
         "use strict";
 
-        // =========================================================
-        // CONSTANTS
-        // =========================================================
 
         const TAG = "[SB PRESETS]";
 
@@ -263,9 +332,19 @@
         const log = (...args) => console.log(TAG, ...args);
         const debug = (...args) => DEBUG && console.log(TAG, ...args);
 
-        // Script marker (detection of other script users)
-        const MARKER_KEY = "sbp";
-        const MARKER_VALUE = 1;
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Spezielle ECP-Keys
+        // ║ Datei: 03_anonymous-panel/ecp-keys.js    Bereich: Anonymous-Panel
+        // ║ Holt vom Server spezielle ECP-Keys und wählt passend zum Badge den richtigen Key.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   core.js: debug
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   findSpecialKey  ← websocket-hook.js
+        // ║   refreshSpecialKeys  ← startup.js
+        // ╚══════════════════════════════════════════════════════════════════════
+
         // Special ECP keys come from the server (only if enabled there)
         const KEY_SERVER_URL = "https://starblast-chat-client.onrender.com";
         let specialKeys = {};
@@ -317,15 +396,33 @@
             return null;
         }
 
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Namens-Markierung (unsichtbare Zeichen)
+        // ║ Datei: 03_anonymous-panel/markers.js    Bereich: Anonymous-Panel
+        // ║ Erkennt andere Script-Nutzer: Marker im Join-Paket senden, eingehende Namen mit unsichtbaren Zeichen markieren.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   own-name.js: cfg
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   DUP  ← canvas-names.js
+        // ║   MARK  ← canvas-names.js
+        // ║   MARKER_KEY  ← players.js, websocket-hook.js
+        // ║   MARKER_VALUE  ← players.js, websocket-hook.js
+        // ║   OTHER_COLOR  ← canvas-names.js, players.js
+        // ║   OTHER_GLOW  ← canvas-names.js, players.js
+        // ║   OWN  ← canvas-names.js
+        // ║   RANK_PREFIX_RE  ← canvas-names.js
+        // ║   idFromText  ← canvas-names.js
+        // ║   markerAttached  ← websocket-hook.js, players.js
+        // ║   myJoinName  ← canvas-names.js, websocket-hook.js
+        // ║   stripMarks  ← players.js, canvas-names.js
+        // ║   wrapEvent  ← websocket-hook.js
+        // ╚══════════════════════════════════════════════════════════════════════
 
-        // Game settings that are stored in presets
-        const GAME_KEYS = ["badge", "finish", "laser", "lastNickname", "shipColor"];
-
-        const STORE_KEY = "sbShipPresets";
-        const CFG_KEY = "sbNameCfg2";
-        const PENDING_NICK_KEY = "sbPendingNick";
-        const NICK_SELECTOR =
-              'input[data-translate-placeholder="Your commander name"]';
+        // Script marker (detection of other script users)
+        const MARKER_KEY = "sbp";
+        const MARKER_VALUE = 1;
 
         /*
      * Invisible markers that are attached locally to names
@@ -344,20 +441,108 @@
 
         // The two variation selectors are a local-only encoding of the game id.
         const idMark = id => Number.isInteger(id) && id >= 0 && id <= 255 ? String.fromCharCode(0xfe00 + (id >> 4), 0xfe00 + (id & 15)) : '';
+
         const idFromText = text => {
             const i = text.indexOf(MARK);
             if (i < 0) return null;
             const a = text.charCodeAt(i + MARK.length) - 0xfe00, b = text.charCodeAt(i + MARK.length + 1) - 0xfe00;
             return a >= 0 && a < 16 && b >= 0 && b < 16 ? a * 16 + b : null;
         };
+
         const stripMarks = text => text.replace(/\u2063\u200B\u2063[\uFE00-\uFE0F]{2}/g, '').split(MARK).join('').split(OWN).join('').split(DUP).join('');
 
         // On the scoreboard the rank precedes the name ("10. ")
         const RANK_PREFIX_RE = /^\d+\. $/;
 
-        // =========================================================
-        // SETTINGS (saved)
-        // =========================================================
+        let myJoinName = null;       // own name from the join packet
+        let markerAttached = false;  // was the marker actually sent along?
+
+
+        /*
+     * Only changes what the game receives for display. The server
+     * and the data capture still see the original packets.
+     */
+        function transformIncoming(text) {
+            if (!text.includes('"player_name"')) return text;
+
+            try {
+                const pkt = JSON.parse(text);
+
+                if (pkt?.name !== "player_name") return text;
+
+                const d = pkt.data;
+
+                if (!d || typeof d.player_name !== "string") return text;
+
+                if (
+                    d.player_name.includes(MARK) ||
+                    d.player_name.includes(OWN) ||
+                    d.player_name.includes(DUP)
+                ) {
+                    return text;
+                }
+
+                const usesScript =
+                      !!d.custom && d.custom[MARKER_KEY] === MARKER_VALUE;
+
+                const sameName =
+                      myJoinName !== null && d.player_name === myJoinName;
+
+                // Same name as you, but not a script user -> not you.
+                if (!usesScript) {
+                    if (sameName && markerAttached && cfg.colorSelf) {
+                        d.player_name = DUP + d.player_name;
+                        return JSON.stringify(pkt);
+                    }
+
+                    return text;
+                }
+
+                // A name is not an identity: two script users may copy the same
+                // name. Keep their game id on every marker and resolve self later.
+                d.player_name = MARK + (d.id == null ? '' : idMark(Number(d.id))) + d.player_name;
+
+                return JSON.stringify(pkt);
+            } catch (_) {
+                return text;
+            }
+        }
+
+        function wrapEvent(e) {
+            if (!e || typeof e.data !== "string") return e;
+
+            const newData = transformIncoming(e.data);
+
+            if (newData === e.data) return e;
+
+            return new Proxy(e, {
+                get(target, prop) {
+                    if (prop === "data") return newData;
+
+                    const v = Reflect.get(target, prop, target);
+
+                    return typeof v === "function" ? v.bind(target) : v;
+                }
+            });
+        }
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Eigener Name (Farbe/Glow-Einstellung)
+        // ║ Datei: 03_anonymous-panel/own-name.js    Bereich: Anonymous-Panel
+        // ║ Einstellungen für den eigenen Namen (cfg) + window.__anonNames als Brücke zum Einstellungsfenster.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   players.js: renderPlayers
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   cfg  ← markers.js, canvas-names.js, websocket-hook.js, players.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__anonNames
+        // ╚══════════════════════════════════════════════════════════════════════
+
+        const CFG_KEY = "sbNameCfg2";
+
 
         const cfg = {
             markerEnabled: true,       // send script marker to others
@@ -402,22 +587,49 @@
 
         loadCfg();
 
-        // =========================================================
-        // RUNTIME STATE (RAM only)
-        // =========================================================
+        // Bridge for the settings window: one place for own-name colour, glow and the script marker.
+        window.__anonNames = {
+            get: () => ({ color: cfg.colorSelfColor, glow: cfg.glowSelfSize, enabled: cfg.colorSelf, marker: cfg.markerEnabled }),
+            set: patch => {
+                if (!patch || typeof patch !== "object") return;
+                if (typeof patch.color === "string" && /^#[0-9a-fA-F]{6}$/.test(patch.color)) cfg.colorSelfColor = patch.color;
+                if (Number.isFinite(patch.glow)) cfg.glowSelfSize = Math.min(30, Math.max(0, Math.round(patch.glow)));
+                if (typeof patch.enabled === "boolean") cfg.colorSelf = patch.enabled;
+                if (typeof patch.marker === "boolean") cfg.markerEnabled = patch.marker;
+                saveCfg();
+                renderPlayers();
+            }
+        };
 
-        const detectedPlayers = new Map();
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Schiffs-Presets
+        // ║ Datei: 03_anonymous-panel/presets.js    Bereich: Anonymous-Panel
+        // ║ Presets speichern/laden/löschen/exportieren/importieren, Nickname-Handling und der „Presets“-Tab im Panel.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   core.js: TAG, log
+        // ║   panel-ui.js: createButton, createCheckbox, createSection, el
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   applyPendingNick  ← startup.js
+        // ║   buildPresetsPane  ← panel-ui.js
+        // ║   createPresetFromPlayer  ← players.js
+        // ║   nickBox  ← players.js
+        // ║   renderPresets  ← panel-ui.js, startup.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.__syncPresets, window.__sharedPresetItems
+        // ╚══════════════════════════════════════════════════════════════════════
 
-        let websocketCount = 0;
-        let playerPacketCount = 0;
-        let sentLogged = 0;
+        // Game settings that are stored in presets
+        const GAME_KEYS = ["badge", "finish", "laser", "lastNickname", "shipColor"];
 
-        let myJoinName = null;       // own name from the join packet
-        let markerAttached = false;  // was the marker actually sent along?
+        const STORE_KEY = "sbShipPresets";
+        const PENDING_NICK_KEY = "sbPendingNick";
 
-        // =========================================================
-        // PRESET DATA
-        // =========================================================
+        const NICK_SELECTOR =
+              'input[data-translate-placeholder="Your commander name"]';
+
 
         function hasOwn(obj, key) {
             return Object.prototype.hasOwnProperty.call(obj, key);
@@ -476,9 +688,6 @@
             return Object.keys(clean).length ? clean : null;
         }
 
-        // =========================================================
-        // NICKNAME
-        // =========================================================
 
         function readLiveNickname() {
             const root = document.getElementById("sb-presets-root");
@@ -533,9 +742,6 @@
             }
         }
 
-        // =========================================================
-        // LOAD / SAVE PRESETS
-        // =========================================================
 
         function loadPreset(name, useNick, sharedData) {
             const data = sharedData || readPresets()[name];
@@ -644,9 +850,6 @@
             alert(`Preset "${presetName}" has been created.`);
         }
 
-        // =========================================================
-        // PRESETS EXPORT / IMPORT
-        // =========================================================
 
         async function exportPresets() {
             const json = JSON.stringify(readPresets(), null, 2);
@@ -697,9 +900,169 @@
             alert(`${imported} preset(s) imported.`);
         }
 
-        // =========================================================
-        // PLAYER DATA
-        // =========================================================
+        let presetList = null;
+        let nameInput = null;
+        let nickBox = null;
+
+
+        function buildPresetsPane() {
+            presetList = el("div", "max-height:230px;", { className: "sbp-list" });
+
+            nameInput = el("input", "", {
+                className: "sbp-input",
+                placeholder: "Preset name"
+            });
+
+            const saveFromInput = () => {
+                const name = nameInput.value.trim();
+
+                if (!name) {
+                    alert("Please enter a name.");
+                    return;
+                }
+
+                if (saveCurrentPreset(name, nickBox.checked)) {
+                    nameInput.value = "";
+                    renderPresets();
+                }
+            };
+
+            // Input in the menu should not reach the game as key presses.
+            nameInput.addEventListener("keydown", e => {
+                e.stopPropagation();
+
+                if (e.key === "Enter") saveFromInput();
+            });
+
+            nickBox = createCheckbox(true, () => {});
+
+            const nickLabel = el(
+                "label",
+                "",
+                { className: "sbp-check" },
+                nickBox,
+                "Save/load nickname too"
+            );
+
+            return [
+                createSection("Saved presets", presetList),
+                createSection(
+                    "New preset",
+                    nameInput,
+                    nickLabel,
+                    createButton(
+                        "Save current settings",
+                        saveFromInput,
+                        "width:100%;margin-top:8px;"
+                    )
+                ),
+                createSection(
+                    "Transfer",
+                    el(
+                        "div",
+                        "display:flex;gap:5px;",
+                        null,
+                        createButton("Export", exportPresets, "flex:1;"),
+                        createButton("Import", importPresets, "flex:1;")
+                    )
+                )
+            ];
+        }
+
+        function renderPresets() {
+            if (!presetList) return;
+
+            const oldScroll = presetList.scrollTop;
+
+            presetList.textContent = "";
+
+            const names = Object.keys(readPresets());
+
+            const shared = Array.isArray(window.__sharedPresetItems) ? window.__sharedPresetItems : [];
+            if (!names.length && !shared.length) {
+                presetList.append(
+                    el("div", "", {
+                        className: "sbp-empty",
+                        textContent: "No presets saved yet."
+                    })
+                );
+
+                return;
+            }
+
+            for (const name of names) {
+                const load = createButton(
+                    name,
+                    () => loadPreset(name, nickBox.checked),
+                    `
+                    flex:1;
+                    min-width:0;
+                    text-align:left;
+                    overflow:hidden;
+                    text-overflow:ellipsis;
+                    white-space:nowrap;
+                `
+            );
+
+                const del = createButton(
+                    "✕",
+                    () => {
+                        if (!confirm(`Delete preset "${name}"?`)) return;
+
+                        const presets = readPresets();
+
+                        delete presets[name];
+                        writePresets(presets);
+
+                        renderPresets();
+                    },
+                    "padding:4px 8px;"
+                );
+
+                del.title = "Delete";
+
+                presetList.append(
+                    el("div", "display:flex;gap:4px;margin-bottom:4px;", null, load, del)
+                );
+            }
+
+            if (shared.length) {
+                presetList.append(el('div', 'margin:12px 0 6px;color:#8edec4;font-weight:bold;', {textContent:'Shared presets'}));
+                for (const item of shared.slice(-1000).reverse()) {
+                    if (!item || typeof item.name !== 'string' || !item.preset || typeof item.preset !== 'object') continue;
+                    const button = createButton(item.name, () => loadPreset(item.name, nickBox.checked, sanitizePreset(item.preset)), 'width:100%;text-align:left;margin-bottom:4px;');
+                    presetList.append(button);
+                }
+            }
+
+            presetList.scrollTop = oldScroll;
+        }
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Spieler-Erkennung
+        // ║ Datei: 03_anonymous-panel/players.js    Bereich: Anonymous-Panel
+        // ║ Liest player_name-Pakete, merkt sich erkannte Spieler und zeigt sie im „Players“-Tab.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   core.js: debug
+        // ║   markers.js: MARKER_KEY, MARKER_VALUE, OTHER_COLOR, OTHER_GLOW, markerAttached, stripMarks
+        // ║   own-name.js: cfg
+        // ║   websocket-hook.js: websocketCount
+        // ║   presets.js: createPresetFromPlayer, nickBox
+        // ║   panel-ui.js: activeTab, createButton, el, isPanelOpen
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   buildPlayersPane  ← panel-ui.js
+        // ║   handlePlayerText  ← websocket-hook.js
+        // ║   renderPlayers  ← panel-ui.js, own-name.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.__squadOwnGid, window.__squadStyle
+        // ╚══════════════════════════════════════════════════════════════════════
+
+        const detectedPlayers = new Map();
+        let playerPacketCount = 0;
+
 
         function normalizePlayerPacket(packet) {
             if (!packet || typeof packet !== "object") return null;
@@ -769,81 +1132,238 @@
             scheduleRender();
         }
 
-        // =========================================================
-        // MODIFY INCOMING PACKETS (markers)
-        // =========================================================
-
-        /*
-     * Only changes what the game receives for display. The server
-     * and the data capture still see the original packets.
-     */
-        function transformIncoming(text) {
-            if (!text.includes('"player_name"')) return text;
+        function handlePlayerText(text) {
+            // Early filter against normal Starblast traffic.
+            if (!text.includes('"name":"player_name"')) return;
 
             try {
-                const pkt = JSON.parse(text);
-
-                if (pkt?.name !== "player_name") return text;
-
-                const d = pkt.data;
-
-                if (!d || typeof d.player_name !== "string") return text;
-
-                if (
-                    d.player_name.includes(MARK) ||
-                    d.player_name.includes(OWN) ||
-                    d.player_name.includes(DUP)
-                ) {
-                    return text;
-                }
-
-                const usesScript =
-                      !!d.custom && d.custom[MARKER_KEY] === MARKER_VALUE;
-
-                const sameName =
-                      myJoinName !== null && d.player_name === myJoinName;
-
-                // Same name as you, but not a script user -> not you.
-                if (!usesScript) {
-                    if (sameName && markerAttached && cfg.colorSelf) {
-                        d.player_name = DUP + d.player_name;
-                        return JSON.stringify(pkt);
-                    }
-
-                    return text;
-                }
-
-                // A name is not an identity: two script users may copy the same
-                // name. Keep their game id on every marker and resolve self later.
-                d.player_name = MARK + (d.id == null ? '' : idMark(Number(d.id))) + d.player_name;
-
-                return JSON.stringify(pkt);
+                processPlayerPacket(JSON.parse(text));
             } catch (_) {
-                return text;
+                debug("Could not parse player_name packet:", text);
             }
         }
 
-        function wrapEvent(e) {
-            if (!e || typeof e.data !== "string") return e;
+        let playerList = null;
+        let stats = null;
 
-            const newData = transformIncoming(e.data);
 
-            if (newData === e.data) return e;
+        function buildPlayersPane() {
+            playerList = el("div", "max-height:360px;", { className: "sbp-list" });
 
-            return new Proxy(e, {
-                get(target, prop) {
-                    if (prop === "data") return newData;
+            stats = el("div", "", { className: "sbp-stats" });
 
-                    const v = Reflect.get(target, prop, target);
+            const title = el(
+                "div",
+                "display:flex;align-items:center;justify-content:space-between;",
+                { className: "sbp-title" },
+                el("span", "", { textContent: "Players found" }),
+                createButton(
+                    "Clear",
+                    () => {
+                        detectedPlayers.clear();
+                        renderPlayers();
+                    },
+                    "padding:1px 7px;font-size:10px;"
+                )
+            );
 
-                    return typeof v === "function" ? v.bind(target) : v;
-                }
-            });
+            return [
+                el(
+                    "div",
+                    "",
+                    { className: "sbp-section" },
+                    title,
+                    playerList,
+                    stats
+                )
+            ];
         }
 
-        // =========================================================
-        // CANVAS HOOK (color names)
-        // =========================================================
+
+        let renderQueued = false;
+
+        /** Bundles many packet updates into a single redraw. */
+        function scheduleRender() {
+            if (renderQueued || !isPanelOpen() || activeTab !== "players") return;
+
+            renderQueued = true;
+
+            setTimeout(() => {
+                renderQueued = false;
+                renderPlayers();
+            }, 150);
+        }
+
+        function addDataLine(parent, label, value) {
+            const empty = value === null || value === undefined || value === "";
+
+            parent.append(
+                el(
+                    "div",
+                    "",
+                    null,
+                    el("span", "", { className: "sbp-muted", textContent: `${label}: ` }),
+                    el("span", "word-break:break-all;", {
+                        textContent: empty ? "—" : String(value),
+                        title: empty ? "" : String(value)
+                    })
+                )
+            );
+        }
+
+        function renderPlayerCard(player) {
+            const displayName = player.name || `Player ${player.id}`;
+
+            const name = el(
+                "div",
+                `
+                font-weight:bold;
+                overflow:hidden;
+                text-overflow:ellipsis;
+                white-space:nowrap;
+            `,
+                { textContent: displayName, title: displayName }
+            );
+
+            // Mark script users (color + glow, otherwise emoji).
+            if (player.usesScript) {
+                const isSelf = markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid;
+
+                const color = isSelf
+                ? cfg.colorSelf ? cfg.colorSelfColor : null
+                : OTHER_COLOR;
+
+                if (color) {
+                    name.style.color = color;
+
+                    const g = isSelf ? cfg.glowSelfSize : OTHER_GLOW;
+
+                    if (g > 0) {
+                        name.style.textShadow =
+                            `0 0 ${g / 2}px ${color}, 0 0 ${g}px ${color}`;
+                    }
+                } else {
+                    name.textContent = "🟢 " + displayName;
+                }
+
+                name.title += isSelf ? " (you)" : " (uses the script)";
+            }
+            if (player.usesScript) window.__squadStyle.applyElement(name, window.__squadStyle.get(Number(player.id), player.name, markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid));
+
+            const top = el(
+                "div",
+                `
+                display:flex;
+                align-items:center;
+                justify-content:space-between;
+                gap:5px;
+                margin-bottom:5px;
+            `,
+                null,
+                name,
+                el("div", "flex-shrink:0;font-size:10px;", {
+                    className: "sbp-muted",
+                    textContent: `ID ${player.id ?? "?"}`
+            })
+            );
+
+            const card = el("div", "", { className: "sbp-card" }, top);
+
+            const data = el("div", "font-size:11px;line-height:1.5;word-break:break-word;");
+
+            if (!player.custom || typeof player.custom !== "object") {
+                data.textContent = "No ECP / custom = null";
+                data.className = "sbp-muted";
+
+                card.append(data);
+
+                return card;
+            }
+
+            addDataLine(data, "Badge", player.badge);
+            addDataLine(data, "Finish", player.finish);
+            addDataLine(data, "Laser", player.laser);
+            addDataLine(data, "Hue", player.hue);
+
+            const useButton = createButton(
+                "Use as preset",
+                () => createPresetFromPlayer(player, nickBox.checked),
+                "width:100%;margin-top:6px;"
+            );
+
+            useButton.classList.add("sbp-green");
+
+            card.append(data, useButton);
+
+            return card;
+        }
+
+        function renderPlayers() {
+            if (!playerList) return;
+
+            const oldScroll = playerList.scrollTop;
+
+            playerList.textContent = "";
+
+            const players = Array.from(detectedPlayers.values()).sort((a, b) =>
+                                                                      typeof a.id === "number" && typeof b.id === "number"
+                                                                      ? a.id - b.id
+                                                                      : String(a.name).localeCompare(String(b.name))
+                                                                     );
+
+            if (!players.length) {
+                playerList.append(
+                    el("div", "", {
+                        className: "sbp-empty",
+                        textContent: "No players detected yet. Join a match."
+                    })
+                );
+            } else {
+                for (const player of players) {
+                    playerList.append(renderPlayerCard(player));
+                }
+            }
+
+            playerList.scrollTop = oldScroll;
+
+            updateStats();
+        }
+
+        function updateStats() {
+            if (!stats) return;
+
+            let ecpCount = 0;
+            let scriptCount = 0;
+
+            for (const player of detectedPlayers.values()) {
+                if (player.custom && typeof player.custom === "object") ecpCount++;
+                if (player.usesScript) scriptCount++;
+            }
+
+            stats.textContent =
+                `Found: ${detectedPlayers.size} | ` +
+                `ECP: ${ecpCount} | ` +
+                `Script users: ${scriptCount} | ` +
+                `WebSockets: ${websocketCount} | ` +
+                `Player packets: ${playerPacketCount}`;
+        }
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Namen einfärben (Canvas-Hook)
+        // ║ Datei: 03_anonymous-panel/canvas-names.js    Bereich: Anonymous-Panel
+        // ║ Hängt sich ins Canvas-Zeichnen und färbt/glüht Namen von Script-Nutzern und den eigenen Namen.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   core.js: DEBUG, debug, log
+        // ║   markers.js: DUP, MARK, OTHER_COLOR, OTHER_GLOW, OWN, RANK_PREFIX_RE, idFromText, myJoinName, stripMarks
+        // ║   own-name.js: cfg
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   installCanvasHook  ← startup.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.__squadOwnGid, window.__squadStyle
+        // ╚══════════════════════════════════════════════════════════════════════
 
         /**
      * Is the text my own name? On the scoreboard the rank precedes
@@ -1009,9 +1529,30 @@
             log("Canvas hook active");
         }
 
-        // =========================================================
-        // WEBSOCKET HOOK
-        // =========================================================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: WebSocket-Hook
+        // ║ Datei: 03_anonymous-panel/websocket-hook.js    Bereich: Anonymous-Panel
+        // ║ Klinkt sich in die Spiel-WebSockets ein: ausgehende Join-Pakete anpassen, eingehende Pakete mitlesen/umschreiben.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   core.js: DEBUG, debug, log
+        // ║   markers.js: MARKER_KEY, MARKER_VALUE, markerAttached, myJoinName, wrapEvent
+        // ║   ecp-keys.js: findSpecialKey
+        // ║   own-name.js: cfg
+        // ║   players.js: handlePlayerText
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   installWebSocketHook  ← startup.js
+        // ║   websocketCount  ← players.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__squadOwnGid, window.__squadGameName
+        // ║   nutzt:  window.__anonInv
+        // ╚══════════════════════════════════════════════════════════════════════
+
+        let websocketCount = 0;
+        let sentLogged = 0;
+
 
         /** Attaches the marker to the join packet and remembers the own name. */
         function processOutgoing(data) {
@@ -1182,17 +1723,6 @@
             log("WebSocket hook active");
         }
 
-        function handlePlayerText(text) {
-            // Early filter against normal Starblast traffic.
-            if (!text.includes('"name":"player_name"')) return;
-
-            try {
-                processPlayerPacket(JSON.parse(text));
-            } catch (_) {
-                debug("Could not parse player_name packet:", text);
-            }
-        }
-
         function processWebSocketMessage(data) {
             // Binary packets carry the inventory (Weapon Store module).
             if (typeof data !== "string" && window.__anonInv) window.__anonInv.handle(data);
@@ -1208,9 +1738,28 @@
             }
         }
 
-        // =========================================================
-        // UI HELPERS
-        // =========================================================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Panel-Gerüst (ANONYMOUS-Button, Tabs, CSS)
+        // ║ Datei: 03_anonymous-panel/panel-ui.js    Bereich: Anonymous-Panel
+        // ║ DOM-Helfer, Panel-CSS, Tab-Leiste, buildUI und renderAll. Die Inhalte der Tabs kommen aus presets.js / players.js.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   core.js: log
+        // ║   presets.js: buildPresetsPane, renderPresets
+        // ║   players.js: buildPlayersPane, renderPlayers
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   activeTab  ← players.js
+        // ║   buildUI  ← startup.js
+        // ║   createButton  ← presets.js, players.js
+        // ║   createCheckbox  ← presets.js
+        // ║   createSection  ← presets.js
+        // ║   el  ← presets.js, players.js
+        // ║   isPanelOpen  ← players.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.__openAnonSettings
+        // ╚══════════════════════════════════════════════════════════════════════
 
         /** Small DOM builder: el("div", "css", { textContent: "x" }, children...) */
         function el(tag, css, props, ...children) {
@@ -1251,9 +1800,6 @@
             );
         }
 
-        // =========================================================
-        // UI STYLE (modeled on the Starblast look: dark, blue lines)
-        // =========================================================
 
         const UI_CSS = `
         #sb-presets-root {
@@ -1399,9 +1945,6 @@
         }
     `;
 
-        // =========================================================
-        // UI
-        // =========================================================
 
         // The third tab ("Settings") has no pane of its own: it opens the /settings window.
         const TABS = [
@@ -1412,11 +1955,6 @@
 
         let root = null;
         let panel = null;
-        let presetList = null;
-        let playerList = null;
-        let nameInput = null;
-        let nickBox = null;
-        let stats = null;
 
         let panes = {};
         let tabButtons = {};
@@ -1437,113 +1975,6 @@
             if (id === "players") renderPlayers();
         }
 
-        // ---------------------------------------------------------
-        // Tab "Presets" (standalone preset system)
-        // ---------------------------------------------------------
-
-        function buildPresetsPane() {
-            presetList = el("div", "max-height:230px;", { className: "sbp-list" });
-
-            nameInput = el("input", "", {
-                className: "sbp-input",
-                placeholder: "Preset name"
-            });
-
-            const saveFromInput = () => {
-                const name = nameInput.value.trim();
-
-                if (!name) {
-                    alert("Please enter a name.");
-                    return;
-                }
-
-                if (saveCurrentPreset(name, nickBox.checked)) {
-                    nameInput.value = "";
-                    renderPresets();
-                }
-            };
-
-            // Input in the menu should not reach the game as key presses.
-            nameInput.addEventListener("keydown", e => {
-                e.stopPropagation();
-
-                if (e.key === "Enter") saveFromInput();
-            });
-
-            nickBox = createCheckbox(true, () => {});
-
-            const nickLabel = el(
-                "label",
-                "",
-                { className: "sbp-check" },
-                nickBox,
-                "Save/load nickname too"
-            );
-
-            return [
-                createSection("Saved presets", presetList),
-                createSection(
-                    "New preset",
-                    nameInput,
-                    nickLabel,
-                    createButton(
-                        "Save current settings",
-                        saveFromInput,
-                        "width:100%;margin-top:8px;"
-                    )
-                ),
-                createSection(
-                    "Transfer",
-                    el(
-                        "div",
-                        "display:flex;gap:5px;",
-                        null,
-                        createButton("Export", exportPresets, "flex:1;"),
-                        createButton("Import", importPresets, "flex:1;")
-                    )
-                )
-            ];
-        }
-
-        // ---------------------------------------------------------
-        // Tab "Players"
-        // ---------------------------------------------------------
-
-        function buildPlayersPane() {
-            playerList = el("div", "max-height:360px;", { className: "sbp-list" });
-
-            stats = el("div", "", { className: "sbp-stats" });
-
-            const title = el(
-                "div",
-                "display:flex;align-items:center;justify-content:space-between;",
-                { className: "sbp-title" },
-                el("span", "", { textContent: "Players found" }),
-                createButton(
-                    "Clear",
-                    () => {
-                        detectedPlayers.clear();
-                        renderPlayers();
-                    },
-                    "padding:1px 7px;font-size:10px;"
-                )
-            );
-
-            return [
-                el(
-                    "div",
-                    "",
-                    { className: "sbp-section" },
-                    title,
-                    playerList,
-                    stats
-                )
-            ];
-        }
-
-        // ---------------------------------------------------------
-        // Assembly
-        // ---------------------------------------------------------
 
         function buildUI() {
             if (!document.documentElement) return;
@@ -1625,254 +2056,16 @@
             log("UI created");
         }
 
-        // =========================================================
-        // RENDERING
-        // =========================================================
-
-        let renderQueued = false;
-
-        /** Bundles many packet updates into a single redraw. */
-        function scheduleRender() {
-            if (renderQueued || !isPanelOpen() || activeTab !== "players") return;
-
-            renderQueued = true;
-
-            setTimeout(() => {
-                renderQueued = false;
-                renderPlayers();
-            }, 150);
-        }
-
         function renderAll() {
             renderPresets();
             renderPlayers();
         }
 
-        function renderPresets() {
-            if (!presetList) return;
-
-            const oldScroll = presetList.scrollTop;
-
-            presetList.textContent = "";
-
-            const names = Object.keys(readPresets());
-
-            const shared = Array.isArray(window.__sharedPresetItems) ? window.__sharedPresetItems : [];
-            if (!names.length && !shared.length) {
-                presetList.append(
-                    el("div", "", {
-                        className: "sbp-empty",
-                        textContent: "No presets saved yet."
-                    })
-                );
-
-                return;
-            }
-
-            for (const name of names) {
-                const load = createButton(
-                    name,
-                    () => loadPreset(name, nickBox.checked),
-                    `
-                    flex:1;
-                    min-width:0;
-                    text-align:left;
-                    overflow:hidden;
-                    text-overflow:ellipsis;
-                    white-space:nowrap;
-                `
-            );
-
-                const del = createButton(
-                    "✕",
-                    () => {
-                        if (!confirm(`Delete preset "${name}"?`)) return;
-
-                        const presets = readPresets();
-
-                        delete presets[name];
-                        writePresets(presets);
-
-                        renderPresets();
-                    },
-                    "padding:4px 8px;"
-                );
-
-                del.title = "Delete";
-
-                presetList.append(
-                    el("div", "display:flex;gap:4px;margin-bottom:4px;", null, load, del)
-                );
-            }
-
-            if (shared.length) {
-                presetList.append(el('div', 'margin:12px 0 6px;color:#8edec4;font-weight:bold;', {textContent:'Shared presets'}));
-                for (const item of shared.slice(-1000).reverse()) {
-                    if (!item || typeof item.name !== 'string' || !item.preset || typeof item.preset !== 'object') continue;
-                    const button = createButton(item.name, () => loadPreset(item.name, nickBox.checked, sanitizePreset(item.preset)), 'width:100%;text-align:left;margin-bottom:4px;');
-                    presetList.append(button);
-                }
-            }
-
-            presetList.scrollTop = oldScroll;
-        }
-
-        function addDataLine(parent, label, value) {
-            const empty = value === null || value === undefined || value === "";
-
-            parent.append(
-                el(
-                    "div",
-                    "",
-                    null,
-                    el("span", "", { className: "sbp-muted", textContent: `${label}: ` }),
-                    el("span", "word-break:break-all;", {
-                        textContent: empty ? "—" : String(value),
-                        title: empty ? "" : String(value)
-                    })
-                )
-            );
-        }
-
-        function renderPlayerCard(player) {
-            const displayName = player.name || `Player ${player.id}`;
-
-            const name = el(
-                "div",
-                `
-                font-weight:bold;
-                overflow:hidden;
-                text-overflow:ellipsis;
-                white-space:nowrap;
-            `,
-                { textContent: displayName, title: displayName }
-            );
-
-            // Mark script users (color + glow, otherwise emoji).
-            if (player.usesScript) {
-                const isSelf = markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid;
-
-                const color = isSelf
-                ? cfg.colorSelf ? cfg.colorSelfColor : null
-                : OTHER_COLOR;
-
-                if (color) {
-                    name.style.color = color;
-
-                    const g = isSelf ? cfg.glowSelfSize : OTHER_GLOW;
-
-                    if (g > 0) {
-                        name.style.textShadow =
-                            `0 0 ${g / 2}px ${color}, 0 0 ${g}px ${color}`;
-                    }
-                } else {
-                    name.textContent = "🟢 " + displayName;
-                }
-
-                name.title += isSelf ? " (you)" : " (uses the script)";
-            }
-            if (player.usesScript) window.__squadStyle.applyElement(name, window.__squadStyle.get(Number(player.id), player.name, markerAttached && Number.isInteger(window.__squadOwnGid) && Number(player.id) === window.__squadOwnGid));
-
-            const top = el(
-                "div",
-                `
-                display:flex;
-                align-items:center;
-                justify-content:space-between;
-                gap:5px;
-                margin-bottom:5px;
-            `,
-                null,
-                name,
-                el("div", "flex-shrink:0;font-size:10px;", {
-                    className: "sbp-muted",
-                    textContent: `ID ${player.id ?? "?"}`
-            })
-            );
-
-            const card = el("div", "", { className: "sbp-card" }, top);
-
-            const data = el("div", "font-size:11px;line-height:1.5;word-break:break-word;");
-
-            if (!player.custom || typeof player.custom !== "object") {
-                data.textContent = "No ECP / custom = null";
-                data.className = "sbp-muted";
-
-                card.append(data);
-
-                return card;
-            }
-
-            addDataLine(data, "Badge", player.badge);
-            addDataLine(data, "Finish", player.finish);
-            addDataLine(data, "Laser", player.laser);
-            addDataLine(data, "Hue", player.hue);
-
-            const useButton = createButton(
-                "Use as preset",
-                () => createPresetFromPlayer(player, nickBox.checked),
-                "width:100%;margin-top:6px;"
-            );
-
-            useButton.classList.add("sbp-green");
-
-            card.append(data, useButton);
-
-            return card;
-        }
-
-        function renderPlayers() {
-            if (!playerList) return;
-
-            const oldScroll = playerList.scrollTop;
-
-            playerList.textContent = "";
-
-            const players = Array.from(detectedPlayers.values()).sort((a, b) =>
-                                                                      typeof a.id === "number" && typeof b.id === "number"
-                                                                      ? a.id - b.id
-                                                                      : String(a.name).localeCompare(String(b.name))
-                                                                     );
-
-            if (!players.length) {
-                playerList.append(
-                    el("div", "", {
-                        className: "sbp-empty",
-                        textContent: "No players detected yet. Join a match."
-                    })
-                );
-            } else {
-                for (const player of players) {
-                    playerList.append(renderPlayerCard(player));
-                }
-            }
-
-            playerList.scrollTop = oldScroll;
-
-            updateStats();
-        }
-
-        function updateStats() {
-            if (!stats) return;
-
-            let ecpCount = 0;
-            let scriptCount = 0;
-
-            for (const player of detectedPlayers.values()) {
-                if (player.custom && typeof player.custom === "object") ecpCount++;
-                if (player.usesScript) scriptCount++;
-            }
-
-            stats.textContent =
-                `Found: ${detectedPlayers.size} | ` +
-                `ECP: ${ecpCount} | ` +
-                `Script users: ${scriptCount} | ` +
-                `WebSockets: ${websocketCount} | ` +
-                `Player packets: ${playerPacketCount}`;
-        }
-        // =========================================================
-        // SURVIVAL TIMER (on the ANONYMOUS button)
-        // =========================================================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Survival-Timer am Button
+        // ║ Datei: 03_anonymous-panel/survival-timer.js    Bereich: Anonymous-Panel
+        // ║ Zeigt Countdown/Laufzeit der Survival-Runde auf dem ANONYMOUS-Button.
+        // ╚══════════════════════════════════════════════════════════════════════
 
         (function survivalTimerOnButton() {
             const SURVIVAL_START_MS = 30 * 60 * 1000;
@@ -1937,9 +2130,23 @@
 
             setInterval(update, 250);
         })();
-        // =========================================================
-        // START
-        // =========================================================
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Start (alles zusammenschalten)
+        // ║ Datei: 03_anonymous-panel/startup.js    Bereich: Anonymous-Panel
+        // ║ ensureInstalled/start: installiert Hooks + UI, wiederholt das regelmäßig; Code-Injector-Anbindung.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   core.js: TAG, debug, log
+        // ║   ecp-keys.js: refreshSpecialKeys
+        // ║   presets.js: applyPendingNick, renderPresets
+        // ║   canvas-names.js: installCanvasHook
+        // ║   websocket-hook.js: installWebSocketHook
+        // ║   panel-ui.js: buildUI
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.sbCodeRunners
+        // ╚══════════════════════════════════════════════════════════════════════
 
         let started = false;
 
@@ -1978,20 +2185,6 @@
             setInterval(ensureInstalled, 500);
         }
 
-        // Bridge for the settings window: one place for own-name colour, glow and the script marker.
-        window.__anonNames = {
-            get: () => ({ color: cfg.colorSelfColor, glow: cfg.glowSelfSize, enabled: cfg.colorSelf, marker: cfg.markerEnabled }),
-            set: patch => {
-                if (!patch || typeof patch !== "object") return;
-                if (typeof patch.color === "string" && /^#[0-9a-fA-F]{6}$/.test(patch.color)) cfg.colorSelfColor = patch.color;
-                if (Number.isFinite(patch.glow)) cfg.glowSelfSize = Math.min(30, Math.max(0, Math.round(patch.glow)));
-                if (typeof patch.enabled === "boolean") cfg.colorSelf = patch.enabled;
-                if (typeof patch.marker === "boolean") cfg.markerEnabled = patch.marker;
-                saveCfg();
-                renderPlayers();
-            }
-        };
-
         // Code injector support
         window.sbCodeRunners = window.sbCodeRunners || [];
         window.sbCodeRunners.push(start);
@@ -2002,11 +2195,23 @@
         log("Script loaded.");
     })();
 
+    // ▓▓▓ BEREICH: Spiel-Theme (eigener Scope) ▓▓▓
     // The game's drawing method names are minified; match the drawing operations
     // on known UI classes instead of relying on a particular obfuscated name.
     (function installAnonymousGameTheme() {
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Spiel-Theme (Menü-Stil, Logo, Store)
+        // ║ Datei: 04_game-theme/game-theme.js    Bereich: Spiel-Theme
+        // ║ Menü-Design, Logo-Animation und Dekoration des Weapon-Stores (installAnonymousGameTheme).
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.__openAnonSettings
+        // ╚══════════════════════════════════════════════════════════════════════
+
         'use strict';
         const installed = new WeakSet();
+
         function installMenuStyle() {
             if (!document.documentElement || document.getElementById('anonymous-game-theme')) return;
             const style = document.createElement('style'); style.id = 'anonymous-game-theme';
@@ -2229,6 +2434,7 @@
                 }
             })(root,0);
         }
+
         function installLogo() {
             const holder = document.getElementById('logo');
             if (!holder || document.getElementById('anon-logo')) return;
@@ -2336,6 +2542,7 @@
             }
             try { scanStore(); } catch (_) {}
         }
+
                 // Die Maske öffnet die Anonymous-Settings (statt des alten Facebook-Links)
         document.addEventListener('click', e => {
             const icon = e.target.closest && e.target.closest('i.sbg-facebook');
@@ -2345,15 +2552,25 @@
             e.stopImmediatePropagation();
             if (window.__openAnonSettings) window.__openAnonSettings();
         }, true);
+
         install();
         setInterval(install, 5000);
     })();
 
+    // ▓▓▓ BEREICH: Foxie-Skin (eigener Scope) ▓▓▓
     // Adapted from the MIT-licensed Foxie UI canvas routines.
     (function(){
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Foxie-Canvas-Skin
+        // ║ Datei: 05_foxie-skin/canvas-skin.js    Bereich: Foxie-Skin
+        // ║ Zeichen-Routinen (fillRect/fillText/…) für das Foxie-UI-Design (MIT-lizenziert).
+        // ╚══════════════════════════════════════════════════════════════════════
+
         'use strict';
         const _fxa=a=>'rgba(70,210,172,'+a+')', _fxb=a=>'rgba(70,155,175,'+a+')', _fxlt=a=>'rgba(195,255,235,'+a+')', _fxao=a=>_fxa(a), _fxd=(a,k)=>'rgba(5,20,24,'+a+')';
         const _ldbFR=CanvasRenderingContext2D.prototype.fillRect;
+
         CanvasRenderingContext2D.prototype.fillRect=function(x,y,w,h){
             const _rcw=this.canvas.width,_rch=this.canvas.height;
             // WeaponStoreShipView (128x64 windowed, 256x128 F11): dark glass bg + purple glow border
@@ -2602,17 +2819,22 @@
         const rcs = new WeakSet();
         let weaponCanvas = null;
         const oldText = CanvasRenderingContext2D.prototype.fillText;
+
         CanvasRenderingContext2D.prototype.fillText = function(text,...args) {
             if (text === 'RCS: ON' || text === 'RCS: OFF') rcs.add(this.canvas);
             return oldText.call(this,text,...args);
         };
+
         const oldClear = CanvasRenderingContext2D.prototype.clearRect;
+
         CanvasRenderingContext2D.prototype.clearRect = function(x,y,w,h) {
             const c=this.canvas;
             if (x===0 && y===0 && w===c.width && h===c.height && ((c.width===64 && c.height===256) || (c.width===128 && c.height===512))) weaponCanvas=c;
             return oldClear.call(this,x,y,w,h);
         };
+
         const oldFill = CanvasRenderingContext2D.prototype.fill;
+
         CanvasRenderingContext2D.prototype.fill = function(...args) {
             const isWeapon = weaponCanvas===this.canvas;
             const isRcs = rcs.has(this.canvas);
@@ -2630,13 +2852,37 @@
         };
     })();
 
-    // =====================================================================
-    // MODULE 2: Survival/Team Chat
-    // =====================================================================
+    // ▓▓▓ BEREICH: Chat (eigener Scope) ▓▓▓
     (function () {
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Chat-Kern (Konstanten, State, Storage)
+        // ║ Datei: 06_chat/chat-core.js    Bereich: Chat
+        // ║ Server-URL, Limits, zentraler state, localStorage-Helfer, Username und Zugangscode.
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   $  ← chat-settings.js, chat-messages.js, server-connection.js, chatbox.js, chat-layout.js, settings-window.js, chat-start.js
+        // ║   CODE_REGEX  ← server-connection.js
+        // ║   HEX_COLOR  ← chat-settings.js, chat-messages.js, server-connection.js, settings-window.js
+        // ║   MAX_MESSAGES  ← chat-messages.js
+        // ║   MAX_MSG_LEN  ← chat-messages.js, server-connection.js, chatbox.js
+        // ║   SEND_COOLDOWN  ← server-connection.js
+        // ║   SERVER_URL  ← server-connection.js
+        // ║   SOCKET_IO_CDN  ← server-connection.js
+        // ║   VERIFY_COOLDOWN  ← server-connection.js
+        // ║   clamp  ← chat-layout.js
+        // ║   clearCode  ← server-connection.js
+        // ║   getStoredCode  ← server-connection.js
+        // ║   getUsername  ← server-connection.js, settings-window.js
+        // ║   isChatEnabled  ← chat-start.js
+        // ║   saveCode  ← server-connection.js
+        // ║   state  ← chat-settings.js, chat-messages.js, server-connection.js, squad-alerts.js, chatbox.js, settings-window.js, chat-start.js
+        // ║   storageGet  ← chat-settings.js, squad-alerts.js, chat-layout.js, chat-start.js
+        // ║   storageSet  ← chat-settings.js, chat-layout.js, settings-window.js
+        // ╚══════════════════════════════════════════════════════════════════════
+
         'use strict';
 
-        // ===================== CONFIGURATION =====================
         // Enter the URL of your Render server here (with trailing /):
         const SERVER_URL = 'https://starblast-chat-client.onrender.com';
         const SOCKET_IO_CDN = 'https://cdn.socket.io/4.6.1/socket.io.min.js';
@@ -2648,18 +2894,6 @@
         const CODE_REGEX = /^[A-Z0-9]{9}$/;
         const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-        const FONT_SIZES = ['11px', '12px', '13px', '14px', '15px', '16px', '17px', '18px', '19px', '20px'];
-        const FONT_FAMILIES = [
-            { value: 'Arial, sans-serif', label: 'Arial' },
-            { value: "'Courier New', monospace", label: 'Courier New' },
-            { value: 'Georgia, serif', label: 'Georgia' },
-            { value: "'Times New Roman', serif", label: 'Times New Roman' },
-            { value: 'Verdana, sans-serif', label: 'Verdana' },
-            { value: "'Comic Sans MS', cursive", label: 'Comic Sans MS' },
-            { value: 'Impact, fantasy', label: 'Impact' }
-        ];
-
-        // ===================== STATE (local, not reachable via window) =====================
         const state = {
             socket: null,
             connected: false,
@@ -2680,13 +2914,14 @@
         const $ = (id) => document.getElementById(id);
         const clamp = (v, min, max) => Math.min(Math.max(v, min), max);
 
-        // ===================== STORAGE =====================
         function storageGet(key) {
             try { return localStorage.getItem(key); } catch (e) { return null; }
         }
+
         function storageSet(key, value) {
             try { localStorage.setItem(key, value); } catch (e) { console.log('Could not save', key); }
         }
+
         function storageRemove(key) {
             try { localStorage.removeItem(key); } catch (e) { console.log('Could not remove', key); }
         }
@@ -2705,10 +2940,40 @@
             const code = storageGet('chatAccessCode');
             return code && CODE_REGEX.test(code) ? code : null;
         }
+
         const saveCode = (code) => storageSet('chatAccessCode', code.toUpperCase());
         const clearCode = () => storageRemove('chatAccessCode');
 
-        // ===================== SETTINGS =====================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Chat-Einstellungen (Daten)
+        // ║ Datei: 06_chat/chat-settings.js    Bereich: Chat
+        // ║ Standardwerte, Validierung, Laden/Speichern/Anwenden der Chat-Einstellungen.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: $, HEX_COLOR, state, storageGet, storageSet
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   FONT_FAMILIES  ← settings-window.js
+        // ║   FONT_SIZES  ← settings-window.js
+        // ║   applySettings  ← settings-window.js, chat-start.js
+        // ║   defaultSettings  ← settings-window.js
+        // ║   loadSettings  ← settings-window.js, chat-start.js
+        // ║   sanitizeSettings  ← settings-window.js
+        // ║   saveSettings  ← settings-window.js
+        // ╚══════════════════════════════════════════════════════════════════════
+
+        const FONT_SIZES = ['11px', '12px', '13px', '14px', '15px', '16px', '17px', '18px', '19px', '20px'];
+
+        const FONT_FAMILIES = [
+            { value: 'Arial, sans-serif', label: 'Arial' },
+            { value: "'Courier New', monospace", label: 'Courier New' },
+            { value: 'Georgia, serif', label: 'Georgia' },
+            { value: "'Times New Roman', serif", label: 'Times New Roman' },
+            { value: 'Verdana, sans-serif', label: 'Verdana' },
+            { value: "'Comic Sans MS', cursive", label: 'Comic Sans MS' },
+            { value: 'Impact, fantasy', label: 'Impact' }
+        ];
+
         function defaultSettings() {
             return {
                 fontSize: '13px',
@@ -2784,7 +3049,24 @@
             }
         }
 
-        // ===================== DISPLAY MESSAGES =====================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Nachrichten anzeigen
+        // ║ Datei: 06_chat/chat-messages.js    Bereich: Chat
+        // ║ System-/Chat-Nachrichten in die Box schreiben, Online-Zähler, Verbindungsanzeige.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: $, HEX_COLOR, MAX_MESSAGES, MAX_MSG_LEN, state
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   addChatMessage  ← server-connection.js
+        // ║   addSystemMessage  ← server-connection.js, chatbox.js, settings-window.js
+        // ║   updateConnectionStatus  ← server-connection.js, chatbox.js
+        // ║   updateOnlineCount  ← server-connection.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.__squadStyle
+        // ╚══════════════════════════════════════════════════════════════════════
+
         function appendMessage(area, el) {
             area.appendChild(el);
             while (area.children.length > MAX_MESSAGES) area.removeChild(area.firstChild);
@@ -2840,21 +3122,34 @@
             indicator.classList.add(connected ? 'connection-pulse' : 'connection-disconnected');
         }
 
-        // ===================== SERVER CONNECTION =====================
-        function autoVerify() {
-            const code = getStoredCode();
-            if (code && state.socket && state.connected) {
-                state.socket.emit('verifyCode', { code: code, username: getUsername() });
-            }
-        }
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Squad-Alerts
+        // ║ Datei: 06_chat/squad-alerts.js    Bereich: Chat
+        // ║ Alert-Banner (Sonne/Leader/Hilfe …) und die gespeicherten Alert-Tastenkürzel.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: state, storageGet
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   SQUAD_SHORTCUTS_KEY  ← settings-window.js
+        // ║   alertTypes  ← chatbox.js, settings-window.js
+        // ║   readShortcuts  ← chatbox.js, settings-window.js
+        // ║   shortcutCapture  ← chatbox.js, settings-window.js
+        // ║   showSquadAlert  ← server-connection.js, settings-window.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.AllyRadar, window.__squadStyle
+        // ╚══════════════════════════════════════════════════════════════════════
 
         const SQUAD_SHORTCUTS_KEY = 'squadAlertShortcutsV1';
         const alertTypes = ['sun', 'leader', 'leaderAttack', 'help'];
         let shortcutCapture = null;
         let alertBannerTimer = null;
+
         function readShortcuts() {
             try { const x = JSON.parse(storageGet(SQUAD_SHORTCUTS_KEY) || '{}'); return x && typeof x === 'object' ? x : {}; } catch (_) { return {}; }
         }
+
         function showSquadAlert(data) {
             if (!data || !['sun','leader','leaderAttack','help','custom'].includes(data.type) || typeof data.username !== 'string' || typeof data.message !== 'string') return;
             if (data.type === 'help' && typeof data.id === 'string' && window.AllyRadar) window.AllyRadar.help(data.id);
@@ -2869,6 +3164,35 @@
             el.style.display = 'block';
             clearTimeout(alertBannerTimer); alertBannerTimer = setTimeout(() => { el.style.display = 'none'; }, 6000);
         }
+
+// ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Server-Verbindung (Socket.IO)
+        // ║ Datei: 06_chat/server-connection.js    Bereich: Chat
+        // ║ Alles was mit dem Render-Server redet: Chat, Verifizierung, Namensstil-Sync, Preset-Sync, Ally-Positionen, Alerts.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: $, CODE_REGEX, HEX_COLOR, MAX_MSG_LEN, SEND_COOLDOWN, SERVER_URL, SOCKET_IO_CDN, VERIFY_COOLDOWN, clearCode, getStoredCode, getUsername, saveCode, state
+        // ║   chat-messages.js: addChatMessage, addSystemMessage, updateConnectionStatus, updateOnlineCount
+        // ║   squad-alerts.js: showSquadAlert
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   connectToServer  ← chat-start.js
+        // ║   disconnectFromServer  ← chat-start.js
+        // ║   handleVerifyCommand  ← chatbox.js
+        // ║   sendChatMessage  ← chatbox.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__syncPresets, window.__sharedPresetItems, window.__sendAllyPos, window.__allyEdgeArrows
+        // ║   nutzt:  window.__squadStyle, window.__anonNames, window.__squadGameName, window.__squadOwnGid, window.AllyRadar
+        // ╚══════════════════════════════════════════════════════════════════════
+
+        function autoVerify() {
+            const code = getStoredCode();
+            if (code && state.socket && state.connected) {
+                state.socket.emit('verifyCode', { code: code, username: getUsername() });
+            }
+        }
+
         function createSocket() {
             const socket = window.io(SERVER_URL, {
                 transports: ['websocket', 'polling'],
@@ -2926,6 +3250,8 @@
             socket.on('allyPos', (d) => window.AllyRadar && AllyRadar.report(d.id, d));
             socket.on('allyGone', (d) => { if (d && d.id) window.__squadStyle.drop(d.id); if (d && window.AllyRadar) AllyRadar.drop(d.id); });
             window.__sendAllyPos = (p) => { if (state.verified && socket.connected) socket.emit('allyPos', p); };
+            // Server setting (Render env SHOW_ALLY_ARROWS): ally arrows at the screen edge on/off. The radar block reads it.
+            socket.on('radarSettings', (d) => { window.__allyEdgeArrows = !(d && d.edgeArrows === false); });
 
             socket.on('connect', () => {
                 state.connected = true;
@@ -3097,7 +3423,27 @@
             state.socket.emit('verifyCode', { code: code, username: getUsername() });
         }
 
-        // ===================== CHATBOX UI =====================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Chatbox (UI + Eingabe)
+        // ║ Datei: 06_chat/chatbox.js    Bereich: Chat
+        // ║ Chatbox erzeugen/entfernen, Eingabefeld, Chat-Befehle (/verify, /alert …) und globale Tasten.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: $, MAX_MSG_LEN, state
+        // ║   chat-messages.js: addSystemMessage, updateConnectionStatus
+        // ║   squad-alerts.js: alertTypes, readShortcuts, shortcutCapture
+        // ║   server-connection.js: handleVerifyCommand, sendChatMessage
+        // ║   chat-layout.js: resizeOverlayVisible, toggleResizeMode
+        // ║   settings-window.js: openSettingsWindow
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   bindGlobalKeys  ← chat-start.js
+        // ║   closeInput  ← chat-layout.js
+        // ║   createChatbox  ← chat-start.js
+        // ║   removeChatbox  ← chat-start.js
+        // ║   setupInputEvents  ← chat-start.js
+        // ╚══════════════════════════════════════════════════════════════════════
+
         function ensureStyles() {
             if ($('chat-base-style')) return;
 
@@ -3337,7 +3683,24 @@
             }, true);
         }
 
-        // ===================== POSITION / SIZE =====================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Chatbox-Position/Größe
+        // ║ Datei: 06_chat/chat-layout.js    Bereich: Chat
+        // ║ Gespeichertes Layout, Anwenden aufs Fenster, Resize-Modus (F1).
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: $, clamp, storageGet, storageSet
+        // ║   chatbox.js: closeInput
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   applySavedChatboxConfig  ← chat-start.js
+        // ║   resizeOverlayVisible  ← chatbox.js
+        // ║   toggleResizeMode  ← chatbox.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__anonChatboxClamp
+        // ╚══════════════════════════════════════════════════════════════════════
+
         const DEFAULT_CHAT_LAYOUT = { width: 383, height: 221, ax: 'right', mx: 0, ay: 'top', my: 420 };
         let chatLayout = null;   // { width, height, ax:'left'|'right', mx, ay:'top'|'bottom', my }
 
@@ -3393,6 +3756,7 @@
         function clampChatboxToViewport() {
             applyChatLayout($('survival-chatbox'), chatLayout);
         }
+
         if (!window.__anonChatboxClamp) { window.__anonChatboxClamp = true; addEventListener('resize', () => clampChatboxToViewport()); }
 
         function resizeOverlayVisible() {
@@ -3467,9 +3831,28 @@
             }
         }
 
-        // ===================== SETTINGS WINDOW (v3) =====================
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Einstellungsfenster (/settings)
+        // ║ Datei: 06_chat/settings-window.js    Bereich: Chat
+        // ║ Großes Einstellungsfenster mit den Tabs Chat, Name, Shortcuts, Weapon Store …
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: $, HEX_COLOR, getUsername, state, storageSet
+        // ║   chat-settings.js: FONT_FAMILIES, FONT_SIZES, applySettings, defaultSettings, loadSettings, sanitizeSettings, saveSettings
+        // ║   chat-messages.js: addSystemMessage
+        // ║   squad-alerts.js: SQUAD_SHORTCUTS_KEY, alertTypes, readShortcuts, shortcutCapture, showSquadAlert
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   openSettingsWindow  ← chatbox.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__openAnonSettings
+        // ║   nutzt:  window.__squadStyle, window.__anonNames, window.__anonInv, window.__squadGameName
+        // ╚══════════════════════════════════════════════════════════════════════
+
         const SETTINGS_TABS = [['chat', 'Chat'], ['style', 'Name'], ['keys', 'Shortcuts'], ['weapons', 'Weapon Store'], ['data', 'Backup']];
         const ALERT_LABELS = [['sun', 'Meet at the sun'], ['leader', 'Meet at the leader'], ['leaderAttack', 'Attack the leader'], ['help', 'I need help']];
+
         const FONT_GROUPS = [
             ['System', ['Arial', 'Georgia', 'Verdana', 'Courier New', 'Trebuchet MS', 'Impact']],
             ['Tech', ['Exo 2', 'Orbitron', 'Aldrich', 'Jura', 'Zen Dots', 'Tilt Warp', 'Wallpoet', 'Righteous', 'Press Start 2P', 'Black Ops One']],
@@ -3478,7 +3861,9 @@
             ['Script', ['Great Vibes', 'Sacramento', 'Dancing Script', 'Pacifico', 'Lobster', 'Permanent Marker']],
             ['Fun', ['Bangers', 'Luckiest Guy', 'Fredoka One']]
         ];
+
         const STYLE_DEFAULTS = { enabled: false, color1: '#60fbc7', color2: '#66ccff', font: 'Arial', angle: 0, glow: 22, glowColor: '#60fbc7', outline: false };
+
         const STYLE_PRESETS = [
             { label: 'Mint',  color1: '#00ff88', color2: '#66ccff', angle: 0,  glow: 12, glowColor: '#00ff88', outline: false },
             { label: 'Fire',  color1: '#ff3b1f', color2: '#ffd23f', angle: 90, glow: 14, glowColor: '#ff6a00', outline: true },
@@ -3487,6 +3872,7 @@
             { label: 'Gold',  color1: '#fff1a8', color2: '#d99a00', angle: 90, glow: 10, glowColor: '#ffcc33', outline: true },
             { label: 'Toxic', color1: '#b6ff00', color2: '#00c853', angle: 0,  glow: 14, glowColor: '#b6ff00', outline: false }
         ];
+
         const DEFAULT_GLOW = 22;
         const GAME_KEY_CODES = /^(Key[WASDEXZ]|Arrow(?:Up|Down|Left|Right)|Digit\d)$/;
         const RESERVED_KEYS = /^(Enter|Space|Tab|Escape|F1)$/;
@@ -4320,23 +4706,17 @@
             openSettingsWindow();
         };
 
-        // ===================== START / STOP =====================
-        function startChat() {
-            if (window.__anonWallpaper) window.__anonWallpaper.hide();
-            removeChatbox();
-            state.settings = loadSettings();
-            createChatbox();
-            applySavedChatboxConfig();
-            setupInputEvents();
-            bindGlobalKeys();
-            applySettings(state.settings);
-            connectToServer();
-        }
-
-        function stopChat() {
-            removeChatbox();
-            disconnectFromServer();
-        }
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Menü-Hintergrund (Falling Code)
+        // ║ Datei: 06_chat/wallpaper.js    Bereich: Chat
+        // ║ Animierter Code-Regen-Hintergrund im Hauptmenü.
+        // ║
+        // ║ Wird von anderen Blöcken benutzt:
+        // ║   initWallpaper  ← chat-start.js
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__anonWallpaper
+        // ╚══════════════════════════════════════════════════════════════════════
 
         // Falling-code backdrop for the welcome menu (client theme). Sits above the game's
         // 3D menu scene (z-index 1) but under the menu UI (#overlay z-index 2); never over gameplay.
@@ -4400,6 +4780,40 @@
             setInterval(() => { inMenu() ? show() : hide(); }, 400);
             if (inMenu()) show();
             window.__anonWallpaper = { show, hide };
+        }
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Chat-Start/Stop + Menü-Eintrag
+        // ║ Datei: 06_chat/chat-start.js    Bereich: Chat
+        // ║ Menü-Option „Survival/Team Chat“ einhängen, Spielstart erkennen, Chat starten/stoppen.
+        // ║
+        // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
+        // ║   chat-core.js: $, isChatEnabled, state, storageGet
+        // ║   chat-settings.js: applySettings, loadSettings
+        // ║   server-connection.js: connectToServer, disconnectFromServer
+        // ║   chatbox.js: bindGlobalKeys, createChatbox, removeChatbox, setupInputEvents
+        // ║   chat-layout.js: applySavedChatboxConfig
+        // ║   wallpaper.js: initWallpaper
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   nutzt:  window.__anonWallpaper
+        // ╚══════════════════════════════════════════════════════════════════════
+
+        function startChat() {
+            if (window.__anonWallpaper) window.__anonWallpaper.hide();
+            removeChatbox();
+            state.settings = loadSettings();
+            createChatbox();
+            applySavedChatboxConfig();
+            setupInputEvents();
+            bindGlobalKeys();
+            applySettings(state.settings);
+            connectToServer();
+        }
+
+        function stopChat() {
+            removeChatbox();
+            disconnectFromServer();
         }
 
         // "Survival/Team Chat" entry in the Starblast menu
@@ -4497,10 +4911,21 @@
         }
     })();
 
-    // =====================================================================
-    // MODULE 3: Ally radar
-    // =====================================================================
+    // ▓▓▓ BEREICH: Ally-Radar (eigener Scope) ▓▓▓
     (function () {
+
+// ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Ally-Radar
+        // ║ Datei: 07_ally-radar/radar.js    Bereich: Ally-Radar
+        // ║ Zeichnet Verbündete auf dem Radar/der Karte (Positionen vom Server, Glättung, Masken).
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__radarPkt, window.__radarPktT, window.__radarPktSource, window.__radarNormalHookInstalled, window.__squadOwnGid, window.AllyRadar
+        // ║   nutzt:  window.__squadStyle, window.__sendAllyPos, window.__allyEdgeArrows
+        // ║           (window.__allyEdgeArrows: true/false, gesetzt vom Chat/Socket-Block aus dem
+        // ║            Server-Event 'radarSettings' { edgeArrows }; fehlt der Wert, gilt true)
+        // ╚══════════════════════════════════════════════════════════════════════
+
         "use strict";
 
         const TTL = 4000;
@@ -4524,6 +4949,7 @@
         // interpolation buffer; never predict positions beyond the latest sample.
         const RADAR_BUFFER_MS = 180;
         const RADAR_HISTORY_MS = 3000;
+
         function samplePosition(samples, time, size) {
             if (!samples.length) return null;
             if (time <= samples[0].t) return { x: samples[0].x, y: samples[0].y };
@@ -4540,9 +4966,11 @@
             const last = samples[samples.length - 1];
             return { x: last.x, y: last.y };
         }
+
         // native radar position: interpolate between samples; if the next packet is late,
         // glide at the last velocity (capped) instead of freezing then jumping.
         const EXTRAP_CAP = 220;
+
         function nativeAt(samples, time) {
             const n = samples.length, last = samples[n - 1];
             if (time <= last.t) return samplePosition(samples, time, 2);
@@ -4552,6 +4980,7 @@
             const wrap = (v) => v - 2 * Math.round(v / 2);
             return { x: last.x + wrap(last.x - prev.x) / dt * over, y: last.y + wrap(last.y - prev.y) / dt * over };
         }
+
         const report = (id, d) => {
             if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y)) return;
             const now = Date.now();
@@ -4566,6 +4995,7 @@
             else a.samples.push({ t: now, x: d.x, y: d.y });
             while (a.samples.length > 2 && (a.samples.length > 60 || a.samples[1].t < now - RADAR_HISTORY_MS)) a.samples.shift();
         };
+
         const drop = (id) => { allies.delete(id); helpAlerts.delete(id); };
         const help = (id) => { if (typeof id === 'string') helpAlerts.set(id, Date.now() + 12000); };
         const tag = (name, role) => { role ? roles.set(name, role) : roles.delete(name); };
@@ -4684,6 +5114,7 @@
         // Hide the radar title and edge marks, keeping the actual map and points.
         // Identify the HUD by its components rather than unrelated canvases.
         let simpleRadarHud = null, simpleRadarCore = null, simpleRadarSearchAt = 0, simpleRadarTexture = null, simpleRadarVersion = -1;
+
         function simplifyRadar(core, now) {
             try {
                 // Team mode needs the game's system title and native radar frame.
@@ -4764,6 +5195,7 @@
             resize();
             addEventListener("resize", resize);
         }
+
         function resize() {
             if (!cv) return;
             const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -4794,6 +5226,7 @@
             ctx.fillText(str, x, y);
             ctx.restore();
         }
+
         function dot(x, y, color, r, label) {
             ctx.fillStyle = color;
             ctx.beginPath();
@@ -4801,6 +5234,7 @@
             ctx.fill();
             if (label) text(x + 8, y + 4, color, label);
         }
+
         function arrow(x, y, ang, color, label, id) {
             ctx.save();
             ctx.translate(x, y);
@@ -4815,6 +5249,7 @@
             ctx.restore();
             if (label) text(x, y - 12, color, label, id);
         }
+
         // Opaque badge covers the native point when both positions coincide.
         function marker(x, y, color, ang, moving) {
             ctx.save();
@@ -4840,10 +5275,12 @@
             ctx.fill();
             ctx.restore();
         }
+
         const gameCanvas = () => Array.prototype.find.call(document.querySelectorAll("canvas"), (c) => c !== cv) || null;
         const wrap1 = (v) => ((v + 1) % 2 + 2) % 2 - 1;
         // Separate per-point mask; never changes the game's positions or sizes.
         let maskState = null, maskError = null, maskedPoints = 0;
+
         function updateNativeMask(node, packet, now) {
             try {
                 maskedPoints = 0;
@@ -4926,6 +5363,7 @@
             }
 
             const w = innerWidth, h = innerHeight, cx = w / 2, cy = h / 2;
+            const edgeArrows = window.__allyEdgeArrows !== false;
 
             // the game's minimap: project exactly like the native radar
             const hd = findHud(self.core);
@@ -4968,7 +5406,8 @@
                 if (S) { dx -= S * Math.round(dx / S); dy -= S * Math.round(dy / S); }
                 const nx = dx / self.halfW, ny = -dy / self.halfH;
 
-                if (Math.abs(nx) > 1 || Math.abs(ny) > 1) {
+                // Rand-Pfeile sind per Server-Env SHOW_ALLY_ARROWS schaltbar; Radar/Minimap bleibt immer an.
+                if (edgeArrows && (Math.abs(nx) > 1 || Math.abs(ny) > 1)) {
                     const k = 1 / Math.max(Math.abs(nx), Math.abs(ny));
                     const ex = nx * k, ey = ny * k;
                     arrow(cx + ex * (cx - EDGE), cy + ey * (cy - EDGE), Math.atan2(ey, ex), color, a.name, id);
@@ -4985,8 +5424,12 @@
                     } else {
                         anx = a.x / self.io; any = a.y / self.io;
                     }
-                    let lx = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(anx - mp.x) * self.zoom));
-                    let ly = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, wrap1(any - mp.y) * self.zoom));
+                    const ux = wrap1(anx - mp.x) * self.zoom, uy = wrap1(any - mp.y) * self.zoom;
+                    // Edge arrows off (SHOW_ALLY_ARROWS=false): an ally outside the radar range disappears
+                    // instead of sticking to the radar border, so its direction is not revealed.
+                    if (!edgeArrows && (Math.abs(ux) > MAP_CLAMP || Math.abs(uy) > MAP_CLAMP)) continue;
+                    let lx = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, ux));
+                    let ly = Math.max(-MAP_CLAMP, Math.min(MAP_CLAMP, uy));
                     vv.set(lx, ly, 0).applyMatrix4(mw);
                     const px = gr.left + vv.x * gr.width / gcv.width;
                     const py = gr.top + vv.y * gr.height / gcv.height;
@@ -5004,6 +5447,7 @@
                 if (self) window.__sendAllyPos({ x: self.x, y: self.y, gid: self.gid });
             } catch (_) {}
         }, 1000);
+
         function diagnostics() {
             let self = null; try { self = readSelf(); } catch (_) {}
             const packetAgeMs = window.__radarPktT ? Date.now() - window.__radarPktT : null;
@@ -5015,18 +5459,29 @@
                     nativeMaskInstalled: !!maskState, nativePointsMasked: maskedPoints, nativeMaskError: maskError,
                     normalRadarHookInstalled: !!window.__radarNormalHookInstalled, nativePacketSource: window.__radarPktSource || null,
                     maskPacketAgeLimitMs: TTL, nativePacketAgeMs: packetAgeMs, nativePacketPlayers: packet ? Object.keys(packet).length : 0,
-                    alliesMatchedToNativeRadar: nativeMatches, pageHidden: document.hidden };
+                    alliesMatchedToNativeRadar: nativeMatches, pageHidden: document.hidden,
+                    edgeArrows: window.__allyEdgeArrows !== false };
         }
+
         window.AllyRadar = { report, drop, tag, help, diagnostics };
         requestAnimationFrame(tick);
     })();
 
-    // =====================================================================
+    // ▓▓▓ BEREICH: Inventar (eigener Scope) ▓▓▓
     // MODULE 4: Inventory + Weapon Store (auto-buy, sell gems)
     // Fed by Module 1's WebSocket hook (window.__anonInv); configured in the
     // "Weapon Store" tab of the settings window (Module 2).
-    // =====================================================================
     (function () {
+
+        // ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Inventar + Weapon-Store (Auto-Buy, Gems verkaufen)
+        // ║ Datei: 08_inventory/inventory.js    Bereich: Inventar
+        // ║ Liest das Inventar aus den Spielpaketen, Auto-Buy-Liste, Schnellkauf, Gems verkaufen.
+        // ║
+        // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
+        // ║   setzt:  window.__anonInv
+        // ╚══════════════════════════════════════════════════════════════════════
+
         'use strict';
 
         // The game's (obfuscated) "buy item" message name. It can change with game updates.
@@ -5126,6 +5581,7 @@
 
         // ---------- Panel ----------
         let panel = null;
+
         function ensurePanel() {
             if (panel && panel.isConnected) return;
             if (!document.body) return;
@@ -5137,6 +5593,7 @@
                 'border:1px solid rgba(103,226,190,.35);border-radius:8px;min-width:150px';
             document.body.appendChild(panel);
         }
+
         function render() {}
 
         // ---------- Receiving (called by Module 1's WebSocket hook) ----------
@@ -5183,6 +5640,7 @@
 
         // ---------- Sending ----------
         const send = (obj) => sock.send(JSON.stringify(obj));
+
         function setSocket(ws) {
             if (!ws || ws === sock) return;
             if (/starblast/i.test(String(ws.url || ''))) sock = ws;
@@ -5193,6 +5651,7 @@
             const t = e.target;
             return !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
         };
+
         let selling = false;
         let sellCode = null;
 
@@ -5213,6 +5672,7 @@
                 burstBuy();
             }
         }, true);
+
         window.addEventListener('keyup', (e) => { if (selling && e.code === sellCode) stopSelling(); }, true);
         window.addEventListener('blur', stopSelling); // key released while the window had no focus
 
@@ -5258,6 +5718,7 @@
                 return;
             }
         }
+
         setInterval(tickAuto, 300);
 
         // Einmaliger Schnellkauf: kauft alles, was laut Prioritätenliste fehlt, innerhalb ~0,5 s.
@@ -5327,5 +5788,4 @@
             inventory, stacks, state
         };
     })();
-
 })();
