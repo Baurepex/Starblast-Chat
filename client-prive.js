@@ -38,10 +38,10 @@
  *   3427  Chatbox (UI + Eingabe)                              06_chat/chatbox.js
  *   3687  Chatbox-Position/Größe                              06_chat/chat-layout.js
  *   3835  Einstellungsfenster (/settings)                     06_chat/settings-window.js
- *   4710  Menü-Hintergrund (Falling Code)                     06_chat/wallpaper.js
- *   4786  Chat-Start/Stop + Menü-Eintrag                      06_chat/chat-start.js
- *   4918  Ally-Radar                                          07_ally-radar/radar.js
- *   5477  Inventar + Weapon-Store (Auto-Buy, Gems verkaufen)  08_inventory/inventory.js
+ *   4717  Menü-Hintergrund (Falling Code)                     06_chat/wallpaper.js
+ *   5178  Chat-Start/Stop + Menü-Eintrag                      06_chat/chat-start.js
+ *   5310  Ally-Radar                                          07_ally-radar/radar.js
+ *   5877  Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen)08_inventory/inventory.js
  *
  * Hinweis: Kommentare im Code, die „Modul 1/2/3/4“ nennen, meinen:
  *   Modul 1 = 03_anonymous-panel   Modul 2 = 06_chat
@@ -3831,10 +3831,11 @@
             }
         }
 
-        // ╔══════════════════════════════════════════════════════════════════════
+// ╔══════════════════════════════════════════════════════════════════════
         // ║ BLOCK: Einstellungsfenster (/settings)
         // ║ Datei: 06_chat/settings-window.js    Bereich: Chat
         // ║ Großes Einstellungsfenster mit den Tabs Chat, Name, Shortcuts, Weapon Store …
+        // ║ Weapon Store hat bei den Hotkeys auch "alle Secondaries löschen" (Config-Feld dumpKey, Standard Shift, umbelegbar).
         // ║
         // ║ Braucht aus anderen Blöcken (gleicher Bereich, gleicher Scope):
         // ║   chat-core.js: $, HEX_COLOR, getUsername, state, storageSet
@@ -3875,7 +3876,7 @@
 
         const DEFAULT_GLOW = 22;
         const GAME_KEY_CODES = /^(Key[WASDEXZ]|Arrow(?:Up|Down|Left|Right)|Digit\d)$/;
-        const RESERVED_KEYS = /^(Enter|Space|Tab|Escape|F1)$/;
+        const RESERVED_KEYS = /^(Enter|Space|Tab|Escape|F1|Shift|ShiftLeft|ShiftRight)$/; // Shift is only for the Weapon Store "delete all secondaries" key
         const ARROW_GLYPHS = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
         const keyName = (code) => ARROW_GLYPHS[code] || String(code).replace(/^Key|^Digit/, '').replace(/^Numpad/, 'Num ');
         const cleanKeys = (k) => Object.fromEntries(alertTypes.filter((t) => typeof k[t] === 'string' && k[t]).map((t) => [t, k[t]]));
@@ -4375,7 +4376,7 @@
             // =====================================================
             // TAB: Weapon Store
             // =====================================================
-            const WS_KEY_DEFS = [['autoKey', 'Toggle auto-buy'], ['sellKey', 'Sell gems (hold)'], ['burstKey', 'Burst buy']];
+            const WS_KEY_DEFS = [['autoKey', 'Toggle auto-buy'], ['sellKey', 'Sell gems (hold)'], ['burstKey', 'Burst buy'], ['dumpKey', 'Delete all secondaries']];
             const wsNote = mk('div', { class: 'cs-hint' });
             const wsClash = mk('div', { class: 'cs-warn' });
             const wsKeyBtns = {}, wsKeyWarns = {};
@@ -4454,6 +4455,7 @@
                 shortcutCapture = null;
                 if (e.code === 'Escape') refreshWsKeys();
                 else if (e.code === 'Backspace' || e.code === 'Delete') { wsCfg[prop] = null; wsNote.textContent = ''; refreshWsKeys(); updateDirty(); }
+                else if (prop === 'dumpKey' && (e.code === 'ShiftLeft' || e.code === 'ShiftRight')) setWsKey(prop, 'Shift'); // 'Shift' = either Shift key
                 else if (!e.code || e.ctrlKey || e.altKey || e.metaKey || RESERVED_KEYS.test(e.code)) { wsNote.textContent = "That key is reserved or can't be used with Ctrl/Alt – pick another one."; refreshWsKeys(); }
                 else setWsKey(prop, e.code);
             };
@@ -4474,6 +4476,9 @@
 
             if (inv) reg(() => { renderWsRows(); refreshWsKeys(); });
 
+            // Explains the "Delete all secondaries" hotkey (the key row itself comes from WS_KEY_DEFS).
+            const wsDumpHint = mk('div', { class: 'cs-hint', text: 'Delete all secondaries also turns auto-buy off. With Shift it fires when you release the key – not if Enter was pressed too (Shift+Enter is the chat shortcut). Any other key fires immediately when pressed.' });
+
             const wsPane = !inv
                 ? [section('Weapon Store', mk('div', { class: 'cs-warn', text: '⚠ The inventory module is not loaded.' }))]
                 : [
@@ -4485,8 +4490,8 @@
                             row('Strict priority', toggle(() => wsCfg.strict, (v) => { wsCfg.strict = v; updateDirty(); })),
                             mk('div', { class: 'cs-hint', text: 'On: if the top missing item is too expensive, auto-buy waits for it. Off: it buys the next affordable item instead.' })),
                     section('Hotkeys',
-                            mk('div', { class: 'cs-hint', text: 'Click a button, then press a key. Escape cancels, Backspace clears, ↺ restores the default (' + keyName(wsDefaults.autoKey) + ' / ' + keyName(wsDefaults.sellKey) + ' / ' + keyName(wsDefaults.burstKey) + '). Hotkeys work in-game while no text field is focused. Sell gems works while the key is held down.' }),
-                            wsClash, wsNote, ...wsKeyRows)
+                            mk('div', { class: 'cs-hint', text: 'Click a button, then press a key. Escape cancels, Backspace clears, ↺ restores the default (' + keyName(wsDefaults.autoKey) + ' / ' + keyName(wsDefaults.sellKey) + ' / ' + keyName(wsDefaults.burstKey) + ' / ' + keyName(wsDefaults.dumpKey) + '). Hotkeys work in-game while no text field is focused. Sell gems works while the key is held down.' }),
+                            wsClash, wsNote, ...wsKeyRows, wsDumpHint)
                 ];
 
             // =====================================================
@@ -4529,7 +4534,7 @@
                 if (inv && parsed.weapons && typeof parsed.weapons === 'object') {
                     wsCfg = inv.clean(parsed.weapons);
                     // a key can only have one job: the imported Weapon Store keys win
-                    for (const t of alertTypes) if (keys[t] && (keys[t] === wsCfg.autoKey || keys[t] === wsCfg.sellKey || keys[t] === wsCfg.burstKey)) delete keys[t];
+                    for (const t of alertTypes) if (keys[t] && (keys[t] === wsCfg.autoKey || keys[t] === wsCfg.sellKey || keys[t] === wsCfg.burstKey || keys[t] === wsCfg.dumpKey)) delete keys[t];
                 }
                 syncAll(); styleChanged(); applyChat();
                 backupNote.textContent = '✅ Imported – press Save to keep it.';
@@ -4634,7 +4639,9 @@
                 if (!overlay.isConnected) return;
                 // Capturing a shortcut: nothing may reach the game or other handlers.
                 if (shortcutCapture) {
-                    if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code)) return;
+                    // Modifier keys alone are ignored – except Shift for "delete all secondaries", where Shift itself is the key.
+                    const shiftForDump = shortcutCapture === 'ws:dumpKey' && (e.code === 'ShiftLeft' || e.code === 'ShiftRight');
+                    if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(e.code) && !shiftForDump) return;
                     e.preventDefault(); e.stopImmediatePropagation();
                     if (String(shortcutCapture).startsWith('ws:')) { finishWsCapture(e); return; }
                     const type = shortcutCapture;
@@ -4706,57 +4713,433 @@
             openSettingsWindow();
         };
 
-        // ╔══════════════════════════════════════════════════════════════════════
+// ╔══════════════════════════════════════════════════════════════════════
         // ║ BLOCK: Menü-Hintergrund (Falling Code)
         // ║ Datei: 06_chat/wallpaper.js    Bereich: Chat
-        // ║ Animierter Code-Regen-Hintergrund im Hauptmenü.
+        // ║ Animierter Hintergrund im Hauptmenü: Code-Regen in 3 Tiefenebenen mit
+        // ║ Maus-Parallax und Glow, rotierende HUD-Ringe, Ringwelle die den Regen
+        // ║ aufhellt, Partikel, Glitch, Vignette, Scanlines und Filmkorn.
         // ║
         // ║ Wird von anderen Blöcken benutzt:
         // ║   initWallpaper  ← chat-start.js
         // ║
+        // ║ Liest (andere Bereiche):
+        // ║   window.module.exports.settings  (Spielstatus: läuft gerade ein Spiel?)
+        // ║
         // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
-        // ║   setzt:  window.__anonWallpaper
+        // ║   setzt:  window.__anonWallpaper  { show, hide, config }
         // ╚══════════════════════════════════════════════════════════════════════
 
         // Falling-code backdrop for the welcome menu (client theme). Sits above the game's
         // 3D menu scene (z-index 1) but under the menu UI (#overlay z-index 2); never over gameplay.
         function initWallpaper() {
             if (window.__anonWallpaper) return;
+
+            // ── Einstellungen: einzelne Effekte lassen sich hier an/aus schalten ──────────
+            // (auch live über window.__anonWallpaper.config.glitch = false; usw.)
+            const CFG = {
+                rain: true,        // Code-Regen (3 Ebenen)
+                rings: true,       // rotierende HUD-Ringe in der Mitte
+                wave: true,        // Ringwelle von der Mitte nach außen, hellt den Regen auf
+                particles: true,   // schwebende Lichtpunkte
+                glitch: true,      // kurze Glitch-Streifen in Abständen
+                grain: true,       // feines Filmkorn
+                parallax: true     // Ebenen folgen leicht der Maus
+            };
+
             const canvas = document.createElement('canvas');
             canvas.id = 'anon-wallpaper';
-            canvas.style.cssText = 'position:fixed;inset:0;z-index:1;pointer-events:none;display:none';
+            canvas.style.cssText = 'position:fixed;inset:0;z-index:1;pointer-events:none;display:none;opacity:0;transition:opacity .5s ease';
             (document.body || document.documentElement).appendChild(canvas);
-            const g = canvas.getContext('2d');
-            const GLYPHS = 'アカサタナハマヤラワ0123456789ｱｶｻﾀﾅﾊﾏ<>{}[]/\\=+*#';
-            let cols = [], fontSize = 16, vw = 0, vh = 0, visible = false, raf = 0, last = 0;
+            const g = canvas.getContext('2d', { alpha: false });
+
+            const GLYPHS = Array.from('アカサタナハマヤラワ0123456789ｱｶｻﾀﾅﾊﾏｦｲｸｹｺﾆﾎﾐﾑﾒ<>{}[]/\\=+*#:.|-');
+            const NG = GLYPHS.length;
+            const FONT = "'Courier New',monospace";
+            const TAU = Math.PI * 2;
+            const rnd = Math.random;
+
+            // Drei Tiefenebenen: hinten klein/dunkel/langsam, vorne groß/hell/schnell mit Glow.
+            // colors = [Kopf, nahe am Kopf, Schweif]
+            const LAYERS = [
+                { scale: 0.62, alpha: 0.42, speed: [55, 105],  len: [14, 30], fill: 0.80, par: 8,  glow: 0,    colors: ['#a6ffe6', '#22d6a2', '#0b8f6d'] },
+                { scale: 0.86, alpha: 0.70, speed: [110, 190], len: [12, 26], fill: 0.62, par: 16, glow: 0.45, colors: ['#dcfff2', '#46ffb0', '#00c46f'] },
+                { scale: 1.18, alpha: 1.00, speed: [200, 330], len: [8, 20],  fill: 0.42, par: 30, glow: 0.9,  colors: ['#ffffff', '#7dffc4', '#00e47c'] }
+            ];
+
+            const WAVE_DUR = 6.5;   // Sekunden, bis die Welle den Rand erreicht
+            const WAVE_PAUSE = [7, 10]; // Pause zwischen zwei Wellen (Sekunden, min/max)
+
+            let vw = 0, vh = 0, dpr = 1, quality = 2, waveBand = 80;
+            let visible = false, raf = 0, hideTimer = 0, resizeTimer = 0;
+            let lastTs = 0, t = 0, fpsEma = 0.016, fpsCount = 0;
+            let bgCache = null, overlay = null, noisePat = null;
+            let layerAtlas = [], streams = [], motes = [], waves = [];
+            let nextWave = 0, nextGlitch = 0, glitchUntil = 0;
+            const pm = { x: 0, y: 0, tx: 0, ty: 0 };
+
+            // ── Wiederverwendbare Sprites (einmal gezeichnet, dann nur noch kopiert = schnell) ──
+            function makeGlow(rgb) {
+                const c = document.createElement('canvas'); c.width = c.height = 64;
+                const x = c.getContext('2d');
+                const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+                gr.addColorStop(0, 'rgba(' + rgb + ',1)');
+                gr.addColorStop(0.25, 'rgba(' + rgb + ',.45)');
+                gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+                x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+                return c;
+            }
+            const glowG = makeGlow('120,255,190');
+            const glowC = makeGlow('90,230,255');
+            const noiseTile = (() => {
+                const c = document.createElement('canvas'); c.width = c.height = 128;
+                const x = c.getContext('2d');
+                const id = x.createImageData(128, 128), d = id.data;
+                for (let i = 0; i < d.length; i += 4) { const v = (rnd() * 255) | 0; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+                x.putImageData(id, 0, 0);
+                return c;
+            })();
+
+            // Glyphen-Atlas: alle Zeichen in 3 Farbstufen vorab gerendert (Kopf mit Glow, Übergang, Schweif).
+            function buildAtlas(layer, fs) {
+                const padPx = Math.ceil(fs * 0.75);
+                const cell = Math.ceil(fs + padPx * 2);
+                const px = Math.ceil(cell * dpr);
+                const k = px / cell;
+                const perRow = 16, total = NG * 3, rows = Math.ceil(total / perRow);
+                const c = document.createElement('canvas');
+                c.width = perRow * px; c.height = rows * px;
+                const x = c.getContext('2d');
+                x.scale(k, k);
+                x.font = fs + 'px ' + FONT; x.textAlign = 'center'; x.textBaseline = 'middle';
+                for (let s = 0; s < 3; s++) {
+                    x.fillStyle = layer.colors[s];
+                    x.shadowColor = s === 0 ? '#00ff88' : s === 1 ? 'rgba(0,255,136,.6)' : 'transparent';
+                    x.shadowBlur = (s === 0 ? fs * layer.glow : s === 1 ? fs * layer.glow * 0.35 : 0) * k;
+                    for (let i = 0; i < NG; i++) {
+                        const idx = s * NG + i;
+                        x.fillText(GLYPHS[i], (idx % perRow) * cell + cell / 2, Math.floor(idx / perRow) * cell + cell / 2);
+                    }
+                }
+                return { img: c, cell: cell, px: px, perRow: perRow, fs: fs, step: Math.round(fs * 1.05) };
+            }
+
+            // Hintergrund: tiefer Farbverlauf + feines Raster (wird nur bei Größenänderung neu gezeichnet).
+            function buildBackground() {
+                bgCache = document.createElement('canvas');
+                bgCache.width = canvas.width; bgCache.height = canvas.height;
+                const x = bgCache.getContext('2d');
+                x.scale(canvas.width / vw, canvas.height / vh);
+                const cx = vw * 0.5, cy = vh * 0.45;
+                const gr = x.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(vw, vh) * 0.62);
+                gr.addColorStop(0, '#08201a'); gr.addColorStop(0.45, '#040e0b'); gr.addColorStop(1, '#010303');
+                x.fillStyle = gr; x.fillRect(0, 0, vw, vh);
+                const gs = 56;
+                x.lineWidth = 1;
+                for (let i = 0, p = 0; p <= vw; p += gs, i++) {
+                    x.strokeStyle = i % 4 === 0 ? 'rgba(0,255,150,0.05)' : 'rgba(0,255,150,0.022)';
+                    x.beginPath(); x.moveTo(p + 0.5, 0); x.lineTo(p + 0.5, vh); x.stroke();
+                }
+                for (let i = 0, p = 0; p <= vh; p += gs, i++) {
+                    x.strokeStyle = i % 4 === 0 ? 'rgba(0,255,150,0.05)' : 'rgba(0,255,150,0.022)';
+                    x.beginPath(); x.moveTo(0, p + 0.5); x.lineTo(vw, p + 0.5); x.stroke();
+                }
+            }
+
+            // Overlay: Vignette + feine Scanlines (liegt über allem).
+            function buildOverlay() {
+                overlay = document.createElement('canvas');
+                overlay.width = canvas.width; overlay.height = canvas.height;
+                const x = overlay.getContext('2d');
+                x.scale(canvas.width / vw, canvas.height / vh);
+                const cx = vw / 2, cy = vh / 2;
+                const gr = x.createRadialGradient(cx, cy, Math.min(vw, vh) * 0.3, cx, cy, Math.hypot(vw, vh) * 0.58);
+                gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.25)'); gr.addColorStop(1, 'rgba(0,0,0,0.8)');
+                x.fillStyle = gr; x.fillRect(0, 0, vw, vh);
+                x.fillStyle = 'rgba(0,0,0,0.16)';
+                for (let y = 0; y < vh; y += 3) x.fillRect(0, y, vw, 1);
+            }
+
+            function resetStream(s, l, a, initial) {
+                s.len = (l.len[0] + rnd() * (l.len[1] - l.len[0])) | 0;
+                s.v = (l.speed[0] + rnd() * (l.speed[1] - l.speed[0])) * Math.max(0.7, vh / 1080);
+                s.chars = new Uint8Array(s.len);
+                for (let i = 0; i < s.len; i++) s.chars[i] = (rnd() * NG) | 0;
+                s.y = initial ? rnd() * (vh + s.len * a.step * 0.6) : -rnd() * a.step * 4;
+                s.delay = initial ? 0 : rnd() * 2.5;
+                s.mt = rnd() * 0.1; s.ht = 0;
+            }
+
             function layout() {
-                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const dd = window.devicePixelRatio || 1;
+                dpr = quality >= 2 ? Math.min(dd, 2) : quality === 1 ? Math.min(dd, 1.5) : 1;
                 vw = innerWidth; vh = innerHeight;
                 canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
                 g.setTransform(dpr, 0, 0, dpr, 0, 0);
-                fontSize = Math.max(12, Math.round(vw / 90));
-                cols = new Array(Math.ceil(vw / fontSize)).fill(0).map(() => Math.random() * -vh);
-                g.fillStyle = '#030806'; g.fillRect(0, 0, vw, vh);
-            }
-            function frame(t) {
-                raf = requestAnimationFrame(frame);
-                if (document.hidden || t - last < 45) return;
-                last = t;
-                g.fillStyle = 'rgba(3,8,6,0.17)';
-                g.fillRect(0, 0, vw, vh);
-                g.font = fontSize + "px 'Courier New',monospace";
-                g.textAlign = 'center';
-                for (let i = 0; i < cols.length; i++) {
-                    const x = i * fontSize + fontSize / 2, y = cols[i];
-                    g.fillStyle = '#d6fff1';
-                    g.fillText(GLYPHS[(Math.random() * GLYPHS.length) | 0], x, y);
-                    g.fillStyle = 'rgba(0,255,136,0.5)';
-                    g.fillText(GLYPHS[(Math.random() * GLYPHS.length) | 0], x, y - fontSize);
-                    cols[i] = y > vh + Math.random() * 400 ? 0 : y + fontSize;
+                buildBackground(); buildOverlay();
+                noisePat = g.createPattern(noiseTile, 'repeat');
+                waveBand = Math.max(70, Math.min(vw, vh) * 0.09);
+
+                const base = Math.max(12, Math.round(vw / 85));
+                const density = [0.5, 0.75, 1][quality];
+                layerAtlas = LAYERS.map(l => buildAtlas(l, Math.max(8, Math.round(base * l.scale))));
+                streams = LAYERS.map((l, li) => {
+                    const a = layerAtlas[li], arr = [], colW = a.fs * 0.95;
+                    for (let x = -l.par - a.fs; x < vw + l.par + a.fs; x += colW) {
+                        if (rnd() > l.fill * density) continue;
+                        const s = { x: x + colW / 2 };
+                        resetStream(s, l, a, true);
+                        arr.push(s);
+                    }
+                    return arr;
+                });
+
+                motes = [];
+                const nm = [20, 40, 70][quality];
+                for (let i = 0; i < nm; i++) {
+                    motes.push({
+                        x: rnd() * vw, y: rnd() * vh, vy: -(6 + rnd() * 22), dx: 4 + rnd() * 10,
+                        r: 0.6 + rnd() * 1.6, ph: rnd() * TAU, sp: 0.8 + rnd() * 2, a: 0.4 + rnd() * 0.6,
+                        cyan: rnd() < 0.22, z: 0.3 + rnd() * 0.7
+                    });
                 }
             }
-            function show() { if (visible) return; visible = true; canvas.style.display = 'block'; layout(); if (!raf) raf = requestAnimationFrame(frame); }
-            function hide() { if (!visible) return; visible = false; canvas.style.display = 'none'; if (raf) { cancelAnimationFrame(raf); raf = 0; } }
+
+            // Mittelpunkt für Ringe und Ringwelle (folgt leicht der Maus)
+            function centerX() { return vw / 2 - pm.x * 12; }
+            function centerY() { return vh * 0.5 - pm.y * 8; }
+
+            function updateWaves() {
+                if (nextWave === 0) nextWave = t + 1.5;
+                if (t >= nextWave) {
+                    waves.push({ t0: t, r: 0, str: 1 });
+                    nextWave = t + WAVE_PAUSE[0] + rnd() * (WAVE_PAUSE[1] - WAVE_PAUSE[0]);
+                }
+                const rMax = Math.hypot(vw, vh) * 0.55;
+                for (let i = waves.length - 1; i >= 0; i--) {
+                    const w = waves[i], p = (t - w.t0) / WAVE_DUR;
+                    if (p >= 1) { waves.splice(i, 1); continue; }
+                    w.r = rMax * p * (2 - p);          // startet schnell, läuft sanft aus
+                    w.str = Math.pow(1 - p, 0.9);      // wird zum Rand hin schwächer
+                }
+            }
+
+            function drawWaves() {
+                if (!waves.length) return;
+                const cx = centerX(), cy = centerY();
+                g.save();
+                g.globalCompositeOperation = 'lighter';
+                for (let i = 0; i < waves.length; i++) {
+                    const w = waves[i];
+                    const r0 = Math.max(0, w.r - waveBand * 0.8), r1 = w.r + waveBand * 0.8;
+                    const gr = g.createRadialGradient(cx, cy, r0, cx, cy, r1);
+                    gr.addColorStop(0, 'rgba(0,255,160,0)');
+                    gr.addColorStop(0.5, 'rgba(0,255,160,' + (0.16 * w.str).toFixed(3) + ')');
+                    gr.addColorStop(1, 'rgba(0,255,160,0)');
+                    g.fillStyle = gr;
+                    g.fillRect(0, 0, vw, vh);
+                    g.strokeStyle = 'rgba(150,255,215,' + (0.32 * w.str).toFixed(3) + ')';
+                    g.lineWidth = 1.5;
+                    g.beginPath(); g.arc(cx, cy, w.r, 0, TAU); g.stroke();
+                }
+                g.restore();
+            }
+
+            function updateStreams(dt) {
+                for (let li = 0; li < streams.length; li++) {
+                    const l = LAYERS[li], a = layerAtlas[li], arr = streams[li];
+                    for (let i = 0; i < arr.length; i++) {
+                        const s = arr[i];
+                        if (s.delay > 0) { s.delay -= dt; continue; }
+                        s.y += s.v * dt;
+                        if (s.y - s.len * a.step > vh) { resetStream(s, l, a, false); continue; }
+                        s.mt -= dt;
+                        if (s.mt <= 0) { s.chars[(rnd() * s.len) | 0] = (rnd() * NG) | 0; s.mt = 0.03 + rnd() * 0.09; }
+                        s.ht -= dt;
+                        if (s.ht <= 0) { s.chars[0] = (rnd() * NG) | 0; s.ht = 0.07 + rnd() * 0.08; }
+                    }
+                }
+            }
+
+            function drawRain() {
+                const nw = waves.length, wcx = centerX(), wcy = centerY();
+                for (let li = 0; li < streams.length; li++) {
+                    const l = LAYERS[li], a = layerAtlas[li], arr = streams[li];
+                    const ox = -pm.x * l.par, oy = -pm.y * l.par * 0.5;
+                    const half = a.cell / 2, step = a.step, px = a.px, per = a.perRow, img = a.img, cell = a.cell;
+                    for (let i = 0; i < arr.length; i++) {
+                        const s = arr[i];
+                        if (s.delay > 0) continue;
+                        const cxs = s.x + ox, x = cxs - half, len = s.len;
+                        for (let k = 0; k < len; k++) {
+                            const y = s.y - k * step + oy;
+                            if (y < -step) break;
+                            if (y > vh + step) continue;
+                            const f = 1 - k / len;
+                            let al = k === 0 ? l.alpha : Math.min(1, f * f * 1.1) * l.alpha;
+
+                            // Ringwelle: Zeichen im Bereich der Welle leuchten heller auf
+                            let boost = 0;
+                            if (nw) {
+                                const dx = cxs - wcx, dy = y - wcy;
+                                const dist = Math.sqrt(dx * dx + dy * dy);
+                                for (let w = 0; w < nw; w++) {
+                                    const d = Math.abs(dist - waves[w].r);
+                                    if (d < waveBand) {
+                                        const b = 1 - d / waveBand, v = b * b * waves[w].str;
+                                        if (v > boost) boost = v;
+                                    }
+                                }
+                                if (boost > 0) al = Math.min(1, al + boost * 0.6);
+                            }
+
+                            if (al < 0.025) continue;
+                            let st = k === 0 ? 0 : k < 4 ? 1 : 2;
+                            if (boost > 0.75) st = 0; else if (boost > 0.4 && st > 1) st = 1;
+                            const idx = st * NG + s.chars[k];
+                            g.globalAlpha = al;
+                            g.drawImage(img, (idx % per) * px, ((idx / per) | 0) * px, px, px, x, y - half, cell, cell);
+                        }
+                    }
+                }
+                g.globalAlpha = 1;
+            }
+
+            function drawBreath() {
+                const pulse = 0.5 + 0.5 * Math.sin(t * 0.5);
+                const w = vw * 0.95, h = vh * 0.95;
+                g.save();
+                g.globalCompositeOperation = 'lighter';
+                g.globalAlpha = 0.05 + 0.04 * pulse;
+                g.drawImage(glowG, vw / 2 - w / 2 - pm.x * 18, vh * 0.48 - h / 2 - pm.y * 12, w, h);
+                g.restore();
+            }
+
+            function drawRings() {
+                const R = Math.min(vw, vh) * 0.33;
+                g.save();
+                g.globalCompositeOperation = 'lighter';
+                g.translate(centerX(), centerY());
+                g.strokeStyle = 'rgba(0,255,150,0.05)'; g.lineWidth = 1;
+                g.beginPath(); g.arc(0, 0, R * 1.18, 0, TAU); g.stroke();
+
+                g.save(); g.rotate(t * 0.06); g.setLineDash([3, 9]);
+                g.strokeStyle = 'rgba(0,255,150,0.15)'; g.lineWidth = 1.2;
+                g.beginPath(); g.arc(0, 0, R, 0, TAU); g.stroke(); g.restore();
+
+                g.save(); g.rotate(-t * 0.045);
+                const r2 = R * 0.93, circ = TAU * r2;
+                g.setLineDash([1.4, circ / 120 - 1.4]);
+                g.strokeStyle = 'rgba(0,255,150,0.08)'; g.lineWidth = 8;
+                g.beginPath(); g.arc(0, 0, r2, 0, TAU); g.stroke(); g.restore();
+
+                g.save(); g.rotate(t * 0.18);
+                g.strokeStyle = 'rgba(120,255,200,0.2)'; g.lineWidth = 2.2;
+                for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(0, 0, R * 0.8, i * TAU / 3, i * TAU / 3 + 0.6); g.stroke(); }
+                g.restore();
+
+                g.save(); g.rotate(-t * 0.3);
+                g.strokeStyle = 'rgba(90,230,255,0.14)'; g.lineWidth = 1.6;
+                for (let i = 0; i < 2; i++) { g.beginPath(); g.arc(0, 0, R * 0.66, i * Math.PI, i * Math.PI + 1.1); g.stroke(); }
+                g.restore();
+                g.restore();
+            }
+
+            function drawMotes(dt) {
+                g.save();
+                g.globalCompositeOperation = 'lighter';
+                for (let i = 0; i < motes.length; i++) {
+                    const m = motes[i];
+                    m.y += m.vy * dt;
+                    m.x += Math.sin(t * 0.6 + m.ph) * m.dx * dt;
+                    if (m.y < -20) { m.y = vh + 20; m.x = rnd() * vw; }
+                    const tw = 0.5 + 0.5 * Math.sin(t * m.sp + m.ph);
+                    g.globalAlpha = (0.15 + 0.7 * tw) * m.a;
+                    const s = m.r * 7;
+                    g.drawImage(m.cyan ? glowC : glowG, m.x - pm.x * 20 * m.z - s / 2, m.y - s / 2, s, s);
+                }
+                g.restore();
+            }
+
+            function drawGlitch() {
+                if (nextGlitch === 0) nextGlitch = t + 4 + rnd() * 4;
+                if (t >= nextGlitch && t > glitchUntil) {
+                    glitchUntil = t + 0.12 + rnd() * 0.16;
+                    nextGlitch = glitchUntil + 6 + rnd() * 9;
+                }
+                if (t > glitchUntil) return;
+                const k = canvas.width / vw, n = 2 + ((rnd() * 3) | 0);
+                try {
+                    for (let i = 0; i < n; i++) {
+                        const h = 4 + rnd() * 34, y = rnd() * (vh - h), dx = (rnd() - 0.5) * 70;
+                        g.drawImage(canvas, 0, y * k, canvas.width, h * k, dx, y, vw, h);
+                        g.fillStyle = rnd() < 0.5 ? 'rgba(0,255,200,0.07)' : 'rgba(255,60,120,0.05)';
+                        g.fillRect(0, y, vw, h);
+                    }
+                } catch (e) { CFG.glitch = false; }
+            }
+
+            function frame(ts) {
+                raf = requestAnimationFrame(frame);
+                if (document.hidden) { lastTs = 0; return; }
+                if (!lastTs) { lastTs = ts; return; }
+                const raw = (ts - lastTs) / 1000;
+                lastTs = ts;
+                const dt = Math.min(raw, 0.05);
+                t = ts / 1000;
+
+                // Automatische Qualitätsanpassung: läuft es auf dem Rechner zu langsam, wird der Hintergrund schlanker.
+                if (raw < 0.1) { fpsEma += (raw - fpsEma) * 0.05; fpsCount++; }
+                if (fpsCount > 120 && fpsEma > 0.027 && quality > 0) {
+                    quality--; fpsCount = 0; fpsEma = 0.016; layout(); return;
+                }
+
+                const kk = Math.min(1, dt * 3);
+                pm.x += ((CFG.parallax ? pm.tx : 0) - pm.x) * kk;
+                pm.y += ((CFG.parallax ? pm.ty : 0) - pm.y) * kk;
+
+                g.globalCompositeOperation = 'source-over';
+                g.globalAlpha = 1;
+                g.drawImage(bgCache, 0, 0, vw, vh);
+                drawBreath();
+                if (CFG.rings) drawRings();
+                if (CFG.wave) { updateWaves(); drawWaves(); } else if (waves.length) waves = [];
+                if (CFG.rain) { updateStreams(dt); drawRain(); }
+                if (CFG.particles) drawMotes(dt);
+                if (CFG.glitch && quality > 0) drawGlitch();
+                g.drawImage(overlay, 0, 0, vw, vh);
+                if (CFG.grain && quality > 0 && noisePat) {
+                    g.save();
+                    g.translate((rnd() * 128) | 0, (rnd() * 128) | 0);
+                    g.globalAlpha = 0.045;
+                    g.fillStyle = noisePat;
+                    g.fillRect(-128, -128, vw + 128, vh + 128);
+                    g.restore();
+                }
+            }
+
+            function show() {
+                if (visible) return;
+                visible = true;
+                clearTimeout(hideTimer);
+                canvas.style.display = 'block';
+                waves = []; nextWave = 0; nextGlitch = 0; glitchUntil = 0;
+                layout();
+                void canvas.offsetWidth;
+                canvas.style.opacity = '1';
+                if (!raf) { lastTs = 0; raf = requestAnimationFrame(frame); }
+            }
+            function hide() {
+                if (!visible) return;
+                visible = false;
+                canvas.style.opacity = '0';
+                hideTimer = setTimeout(() => {
+                    if (visible) return;
+                    canvas.style.display = 'none';
+                    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+                }, 220);
+            }
+
             // The welcome menu form is only on screen in the menu (hidden during gameplay),
             // so its visibility is the reliable gate: the wallpaper never covers a live game.
             // Läuft gerade ein Spiel (Survival/Team/...)? Dann auch der Todesbildschirm: kein Hintergrund.
@@ -4776,10 +5159,19 @@
                 if (!(r.width > 0 && r.height > 0 && getComputedStyle(c).visibility !== 'hidden')) return false;
                 return !inGame();
             }
-            addEventListener('resize', () => { if (visible) layout(); });
+
+            addEventListener('resize', () => {
+                if (!visible) return;
+                clearTimeout(resizeTimer);
+                resizeTimer = setTimeout(layout, 120);
+            });
+            addEventListener('mousemove', e => {
+                pm.tx = (e.clientX / (vw || innerWidth)) * 2 - 1;
+                pm.ty = (e.clientY / (vh || innerHeight)) * 2 - 1;
+            }, { passive: true });
             setInterval(() => { inMenu() ? show() : hide(); }, 400);
             if (inMenu()) show();
-            window.__anonWallpaper = { show, hide };
+            window.__anonWallpaper = { show, hide, config: CFG };
         }
 
         // ╔══════════════════════════════════════════════════════════════════════
@@ -4970,6 +5362,10 @@
         // native radar position: interpolate between samples; if the next packet is late,
         // glide at the last velocity (capped) instead of freezing then jumping.
         const EXTRAP_CAP = 220;
+        // Longest interpolation delay for the game's radar packets. If their gaps need more than this,
+        // the marker would freeze and then jump, so the server positions are used instead.
+        const NATIVE_BUF_MAX = 600;
+        let markerSource = 'native';
 
         function nativeAt(samples, time) {
             const n = samples.length, last = samples[n - 1];
@@ -5390,7 +5786,11 @@
                     while (a.nsamples.length > 2 && a.nsamples[1].t < now - RADAR_HISTORY_MS) a.nsamples.shift();
                 }
             }
-            const nativeBuf = Math.max(80, Math.min(600, (nativeGaps.length ? Math.max.apply(null, nativeGaps) : 150) * 1.15));
+            const nativeMaxGap = nativeGaps.length ? Math.max.apply(null, nativeGaps) : 150;
+            const nativeBuf = Math.max(80, Math.min(NATIVE_BUF_MAX, nativeMaxGap * 1.15));
+            // Slow radar packets (gaps above ~520 ms) cannot be followed smoothly: use the server positions then.
+            const useNative = nativeMaxGap * 1.15 <= NATIVE_BUF_MAX;
+            markerSource = useNative ? 'native' : 'server';
             // The game's radar updates may arrive less often than twice a second.
             // Mask only while the old coordinates still match a unique live buffer point.
             const maskPkt = window.__radarPkt && now - window.__radarPktT < TTL ? window.__radarPkt : null;
@@ -5418,7 +5818,7 @@
                 if (hd && gr && mp) {
                     let anx, any;
                     const ns = a.nsamples;
-                    if (ns && ns.length >= 2 && now - ns[ns.length - 1].t < 1200) {
+                    if (useNative && ns && ns.length >= 2 && now - ns[ns.length - 1].t < 1200) {
                         const np = nativeAt(ns, now - nativeBuf);
                         anx = np.x; any = np.y;
                     } else {
@@ -5460,7 +5860,7 @@
                     normalRadarHookInstalled: !!window.__radarNormalHookInstalled, nativePacketSource: window.__radarPktSource || null,
                     maskPacketAgeLimitMs: TTL, nativePacketAgeMs: packetAgeMs, nativePacketPlayers: packet ? Object.keys(packet).length : 0,
                     alliesMatchedToNativeRadar: nativeMatches, pageHidden: document.hidden,
-                    edgeArrows: window.__allyEdgeArrows !== false };
+                    edgeArrows: window.__allyEdgeArrows !== false, markerSource };
         }
 
         window.AllyRadar = { report, drop, tag, help, diagnostics };
@@ -5474,12 +5874,22 @@
     (function () {
 
         // ╔══════════════════════════════════════════════════════════════════════
-        // ║ BLOCK: Inventar + Weapon-Store (Auto-Buy, Gems verkaufen)
+        // ║ BLOCK: Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen)
         // ║ Datei: 08_inventory/inventory.js    Bereich: Inventar
         // ║ Liest das Inventar aus den Spielpaketen, Auto-Buy-Liste, Schnellkauf, Gems verkaufen.
+        // ║ NEU: Hotkey "alle Secondaries löschen" (Config-Feld dumpKey, Standard Shift, im Einstellungsfenster
+        // ║      umbelegbar): löscht alle Secondaries (Raketen, Minen, Drohnen) und schaltet Auto-Buy aus.
+        // ║      Nur bei SHIFT: Auslösung beim LOSLASSEN, und nicht wenn Enter dabei gedrückt wurde
+        // ║      (Shift+Enter = Chat). Jede andere Taste löst sofort beim Drücken aus.
+        // ║      dumpKey: 'Shift' = beide Shift-Tasten, sonst ein Tastencode, null = nicht belegt.
         // ║
         // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
-        // ║   setzt:  window.__anonInv
+        // ║   setzt:  window.__anonInv   (NEU darin: sniff, setRemove)
+        // ║   liest:  window.sbAuto      (nur für legacyActive)
+        // ║           DOM #chat-settings-overlay (Einstellungsfenster offen -> Hotkeys pausieren)
+        // ║ Nachrichten ans Spiel: BUY_NAME (Kauf), start_transfer / end_transfer (Gems),
+        // ║           REMOVE_NAME (Waffe löschen, NEU – Name muss einmalig eingetragen werden)
+        // ║ localStorage: anonWeaponStoreV1 (Config), anonWeaponRemoveV1 (NEU: Lösch-Nachricht)
         // ╚══════════════════════════════════════════════════════════════════════
 
         'use strict';
@@ -5488,6 +5898,17 @@
         const BUY_NAME = 'afhy!rru';
         const STORAGE_KEY = 'anonWeaponStoreV1';
 
+        // The game's "remove weapon" message (the trash button), found with __anonInv.sniff(true):
+        //   {"name":"remove_weapon","data":{"index":0}}
+        // If a game update changes it: __anonInv.sniff(true), click a trash button, then
+        // __anonInv.setRemove('<name>', '<field>')   (field = null if "data" is the bare slot index).
+        // A value saved with setRemove() wins over these defaults.
+        const REMOVE_NAME = 'remove_weapon';
+        const REMOVE_FIELD = 'index';
+        const REMOVE_STORAGE_KEY = 'anonWeaponRemoveV1';
+        const REMOVE_GAP_MS = 60;      // gap between two removals of one sweep
+        const DUMP_WINDOW_MS = 1200;   // after Shift is released: new inventory packets are swept too, buying stays blocked
+
         const MAX_SLOTS = 6;           // inventory slots: every missile/mine stack and every drone uses one
         const MAX_LIST = MAX_SLOTS;    // so the priority list never needs more than 6 rows
         const BUY_PAUSE_MS = 400;      // minimum gap between two purchases
@@ -5495,7 +5916,7 @@
         const STALE_MS = 1300;         // item no longer reported -> remove it from the panel
         const CREDITS_FRESH_MS = 2500; // credits only arrive inside the inventory packet
         const KEY_RE = /^[A-Za-z0-9]{1,20}$/;
-        const RESERVED = /^(Enter|Space|Tab|Escape|F1)$/;
+        const RESERVED = /^(Enter|Space|Tab|Escape|F1|Shift|ShiftLeft|ShiftRight)$/; // Shift is only allowed for the "delete all secondaries" key (see validDump)
 
         // Item id -> shop data. `drone`: the stored value is health (255 = full) and every drone uses one slot.
         const WEAPONS = {
@@ -5515,6 +5936,7 @@
             autoKey: 'KeyE',
             sellKey: 'KeyV',
             burstKey: 'KeyD',
+            dumpKey: 'Shift', // delete all secondaries: 'Shift' = either Shift key (fires on release), any other key fires on press
             strict: true,
             list: [
                 { id: 10, on: true },
@@ -5527,6 +5949,7 @@
         });
 
         const validKey = (c) => typeof c === 'string' && KEY_RE.test(c) && !RESERVED.test(c);
+        const validDump = (c) => c === 'Shift' || validKey(c); // only the "delete all secondaries" key may be Shift
 
         function clean(raw) {
             const base = defaults();
@@ -5537,6 +5960,9 @@
             if (autoKey && autoKey === sellKey) sellKey = null; // one key, one job
             let burstKey = pick(raw.burstKey, base.burstKey);
             if (burstKey && (burstKey === autoKey || burstKey === sellKey)) burstKey = null;
+            // older saved configs have no dumpKey -> default (Shift); null = deliberately unassigned
+            let dumpKey = raw.dumpKey === null ? null : validDump(raw.dumpKey) ? raw.dumpKey : base.dumpKey;
+            if (dumpKey && (dumpKey === autoKey || dumpKey === sellKey || dumpKey === burstKey)) dumpKey = null;
             const list = Array.isArray(raw.list)
                 ? raw.list.slice(0, MAX_LIST).map((it) => {
                     const id = Number(it && it.id);
@@ -5544,7 +5970,7 @@
                     return { id, on: it.on !== false };
                 }).filter(Boolean)
                 : base.list;
-            return { autoKey, sellKey, burstKey, strict: typeof raw.strict === 'boolean' ? raw.strict : base.strict, list };
+            return { autoKey, sellKey, burstKey, dumpKey, strict: typeof raw.strict === 'boolean' ? raw.strict : base.strict, list };
         }
 
         function load() {
@@ -5559,6 +5985,28 @@
             try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg)); return true; } catch (_) { return false; }
         }
 
+        // ---------- Remove message config (wire format of the trash button) ----------
+        let removeCfg = { name: REMOVE_NAME, field: REMOVE_FIELD };
+        try {
+            const r = JSON.parse(localStorage.getItem(REMOVE_STORAGE_KEY) || 'null');
+            if (r && typeof r.name === 'string') {
+                removeCfg = { name: r.name, field: r.field === null ? null : (typeof r.field === 'string' ? r.field : 'index') };
+            }
+        } catch (_) { /* keep the defaults */ }
+
+        // setRemove('<name>', '<field>') saves the message; field = null -> "data" is the bare slot index
+        function setRemove(name, field) {
+            removeCfg = { name: String(name || ''), field: field === undefined ? 'index' : field };
+            try { localStorage.setItem(REMOVE_STORAGE_KEY, JSON.stringify(removeCfg)); } catch (_) { /* not persisted */ }
+            return copy(removeCfg);
+        }
+
+        const removeReady = () => !!removeCfg.name;
+        const removeMsg = (index) => ({
+            name: removeCfg.name,
+            data: removeCfg.field ? { [removeCfg.field]: index } : index
+        });
+
         // ---------- State ----------
         const inventory = {};  // item id -> total amount
         const stacks = {};     // item id -> list of slot amounts, e.g. { 20: [8, 8] }
@@ -5568,6 +6016,16 @@
         let autoOn = false;
         let lastFresh = true;
         let lastOpen = false;
+
+        // Shift handling: slotOrder = weapon ids in the order of the last inventory packet (= slot index for removal)
+        let dumping = false;   // true while Shift is held
+        let slotOrder = [];
+        let slotAt = 0;        // when slotOrder was last filled (0 = already used by a sweep)
+        let warnedRemove = false;
+        let shiftDown = false;
+        let shiftCancelled = false; // Enter was pressed together with Shift -> chat combination, do nothing on release
+        let enterDown = false;
+        let dumpTimer = null;
 
         const creditsFresh = () => Date.now() - state.creditsAt < CREDITS_FRESH_MS;
         const ready = () => !!sock && sock.readyState === 1;
@@ -5610,14 +6068,21 @@
 
                 // The same id can appear several times (several slots) -> collect the stacks.
                 const msg = {};
-                for (let i = 5; i + 2 < b.length; i += 3) (msg[b[i]] = msg[b[i]] || []).push(b[i + 1]);
+                const order = []; // weapon ids in packet order (an object would sort them by id)
+                for (let i = 5; i + 2 < b.length; i += 3) {
+                    (msg[b[i]] = msg[b[i]] || []).push(b[i + 1]);
+                    if (WEAPONS[b[i]]) order.push(b[i]);
+                }
                 const now = Date.now();
                 for (const id in msg) {
                     stacks[id] = msg[id];
                     inventory[id] = msg[id].reduce((a, c) => a + c, 0);
                     lastSeen[id] = now;
                 }
+                slotOrder = order;
+                slotAt = now;
                 render();
+                if (dumping) dumpAll(); // Shift still held: clear whatever arrived in the meantime
             } catch (_) { /* never let a bad packet break the game */ }
         }
 
@@ -5641,9 +6106,81 @@
         // ---------- Sending ----------
         const send = (obj) => sock.send(JSON.stringify(obj));
 
+        // Debug: log every outgoing JSON message (to find the name of the "remove weapon" message)
+        let sniffing = false;
+        const hooked = new WeakSet();
+
+        function hookSend(ws) {
+            if (hooked.has(ws)) return;
+            hooked.add(ws);
+            const orig = ws.send;
+            ws.send = function (data) {
+                if (sniffing && typeof data === 'string') console.log('[Anon sniff] ->', data);
+                return orig.apply(this, arguments);
+            };
+        }
+
+        // sniff() toggles, sniff(true/false) sets the state
+        function sniff(on) {
+            sniffing = on == null ? !sniffing : !!on;
+            return sniffing;
+        }
+
         function setSocket(ws) {
             if (!ws || ws === sock) return;
-            if (/starblast/i.test(String(ws.url || ''))) sock = ws;
+            if (/starblast/i.test(String(ws.url || ''))) { sock = ws; hookSend(ws); }
+        }
+
+        // ---------- Shift: delete all secondaries + auto-buy off ----------
+        // One sweep removes every weapon slot of the last inventory packet, from the back to the front so the indices of
+        // the remaining slots do not shift. For DUMP_WINDOW_MS after Shift is released, every new packet triggers another sweep.
+        function dumpAll() {
+            if (!ready()) return;
+            if (!removeReady()) {
+                if (!warnedRemove) {
+                    warnedRemove = true;
+                    console.warn('[Anon] Shift: Auto-Buy is off, but the "remove weapon" message is not set yet. ' +
+                        "Run __anonInv.sniff(true), click a trash button in the game, then __anonInv.setRemove('<name>', '<field>').");
+                }
+                return;
+            }
+            if (!slotAt || Date.now() - slotAt > CREDITS_FRESH_MS) return; // no fresh slot list (or already used)
+            const count = slotOrder.length;
+            slotAt = 0; // this snapshot is used up; the next packet gives a new one
+            for (let k = count - 1, n = 0; k >= 0; k--, n++) {
+                const index = k;
+                setTimeout(() => { if (ready()) send(removeMsg(index)); }, n * REMOVE_GAP_MS);
+            }
+        }
+
+        function startDump() {
+            dumping = true;
+            setAuto(false); // auto-buy off (and it cannot be switched on again during the sweep window)
+            dumpAll();
+            clearTimeout(dumpTimer);
+            dumpTimer = setTimeout(stopDump, DUMP_WINDOW_MS);
+        }
+
+        function stopDump() { dumping = false; }
+
+        // The sweep runs when Shift is RELEASED, unless Enter was pressed while Shift was down
+        // (Shift+Enter is the chat combination, in either order).
+        function onShiftDown() {
+            shiftDown = true;
+            shiftCancelled = enterDown; // Enter was already held when Shift went down
+        }
+
+        function onShiftUp(e) {
+            if (!shiftDown) return;     // Shift went down while typing / settings open -> not ours
+            shiftDown = false;
+            if (shiftCancelled) return;
+            if (typing(e) || document.getElementById('chat-settings-overlay')) return; // chat/settings took the focus meanwhile
+            startDump();
+        }
+
+        function onEnterDown() {
+            enterDown = true;
+            if (shiftDown) shiftCancelled = true;
         }
 
         // ---------- Hotkeys ----------
@@ -5661,9 +6198,13 @@
             if (ready()) send({ name: 'end_transfer' });
         }
 
+        const isShift = (e) => e.code === 'ShiftLeft' || e.code === 'ShiftRight';
+
         window.addEventListener('keydown', (e) => {
             if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || typing(e)) return;
             if (document.getElementById('chat-settings-overlay')) return; // settings open (also while assigning a key)
+            if (cfg.dumpKey === 'Shift' && isShift(e)) { onShiftDown(); return; }  // Shift: fires on release (see onShiftUp)
+            if (cfg.dumpKey && cfg.dumpKey !== 'Shift' && e.code === cfg.dumpKey) { startDump(); return; } // other key: fires at once
             if (cfg.sellKey && e.code === cfg.sellKey) {
                 if (!selling && ready()) { selling = true; sellCode = e.code; send({ name: 'start_transfer' }); }
             } else if (cfg.autoKey && e.code === cfg.autoKey) {
@@ -5673,15 +6214,26 @@
             }
         }, true);
 
-        window.addEventListener('keyup', (e) => { if (selling && e.code === sellCode) stopSelling(); }, true);
-        window.addEventListener('blur', stopSelling); // key released while the window had no focus
+        // Enter is tracked on its own (no filters), so the Shift+Enter check also works while the chat is opening
+        const isEnter = (e) => e.code === 'Enter' || e.code === 'NumpadEnter';
+        window.addEventListener('keydown', (e) => { if (isEnter(e)) onEnterDown(); }, true);
+
+        window.addEventListener('keyup', (e) => {
+            if (selling && e.code === sellCode) stopSelling();
+            if (isShift(e)) onShiftUp(e);
+            if (isEnter(e)) enterDown = false;
+        }, true);
+        window.addEventListener('blur', () => { // key released while the window had no focus
+            stopSelling();
+            shiftDown = false; shiftCancelled = false; enterDown = false; // released elsewhere: do nothing
+        });
 
         // ---------- Auto-buy ----------
         const pending = {}; // item id -> [{ t, cost }]
         let lastBuy = 0;
 
         function tickAuto() {
-            if (!autoOn || !ready()) return;
+            if (!autoOn || dumping || !ready()) return;
             const now = Date.now();
             if (now - lastBuy < BUY_PAUSE_MS) return;
 
@@ -5723,7 +6275,7 @@
 
         // Einmaliger Schnellkauf: kauft alles, was laut Prioritätenliste fehlt, innerhalb ~0,5 s.
         function burstBuy() {
-            if (!ready()) return;
+            if (dumping || !ready()) return; // no buying during the Shift (delete all) sweep
             const now = Date.now();
 
             let spent = 0;
@@ -5760,13 +6312,15 @@
             lastBuy = now + 500; // Auto-Buy kurz aussperren, damit nichts doppelt gekauft wird
             queue.forEach((id, i) => {
                 (pending[id] = pending[id] || []).push({ t: now, cost: WEAPONS[id].cost });
-                setTimeout(() => { if (ready()) send({ name: BUY_NAME, data: { type: id } }); }, i * step);
+                setTimeout(() => { if (ready() && !dumping) send({ name: BUY_NAME, data: { type: id } }); }, i * step);
             });
         }
 
-        // setAuto() toggles, setAuto(true/false) sets the state
+        // setAuto() toggles, setAuto(true/false) sets the state. During the Shift sweep it can only be switched off.
         function setAuto(on) {
-            autoOn = on == null ? !autoOn : !!on;
+            const next = on == null ? !autoOn : !!on;
+            if (dumping && next) return autoOn;
+            autoOn = next;
             render();
             return autoOn;
         }
@@ -5784,6 +6338,9 @@
             weapons: () => Object.keys(WEAPONS).map((id) => ({ id: Number(id), ...WEAPONS[id] })),
             // true while the old standalone "Starblast Inventar + Item-Kauf" script is also running
             legacyActive: () => typeof window.sbAuto === 'function',
+            // Shift = delete all secondaries: find / set the wire format of the "remove weapon" message
+            sniff,
+            setRemove,
             // for debugging in the console
             inventory, stacks, state
         };
