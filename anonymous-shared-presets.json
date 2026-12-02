@@ -660,6 +660,16 @@
         "shipColor": "0",
         "lastNickname": "ɢᴏҒ Ʀᴀꜱʜᴀᴢ"
       }
+    },
+    {
+      "name": "ECP - ◤ VΞX ◢",
+      "preset": {
+        "badge": "sdf",
+        "finish": "gold",
+        "laser": "3",
+        "shipColor": "66",
+        "lastNickname": "◤ VΞX ◢"
+      }
     }
   ]
 }
