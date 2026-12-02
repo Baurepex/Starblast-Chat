@@ -41,7 +41,7 @@
  *   4717  Menü-Hintergrund (Falling Code)                     06_chat/wallpaper.js
  *   5178  Chat-Start/Stop + Menü-Eintrag                      06_chat/chat-start.js
  *   5310  Ally-Radar                                          07_ally-radar/radar.js
- *   5877  Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen)08_inventory/inventory.js
+ *   5877  Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen + Skills kaufen)08_inventory/inventory.js
  *
  * Hinweis: Kommentare im Code, die „Modul 1/2/3/4“ nennen, meinen:
  *   Modul 1 = 03_anonymous-panel   Modul 2 = 06_chat
@@ -5873,23 +5873,30 @@
     // "Weapon Store" tab of the settings window (Module 2).
     (function () {
 
-        // ╔══════════════════════════════════════════════════════════════════════
-        // ║ BLOCK: Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen)
+// ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen + Skills kaufen)
         // ║ Datei: 08_inventory/inventory.js    Bereich: Inventar
         // ║ Liest das Inventar aus den Spielpaketen, Auto-Buy-Liste, Schnellkauf, Gems verkaufen.
-        // ║ NEU: Hotkey "alle Secondaries löschen" (Config-Feld dumpKey, Standard Shift, im Einstellungsfenster
+        // ║ Hotkey "alle Secondaries löschen" (Config-Feld dumpKey, Standard Shift, im Einstellungsfenster
         // ║      umbelegbar): löscht alle Secondaries (Raketen, Minen, Drohnen) und schaltet Auto-Buy aus.
         // ║      Nur bei SHIFT: Auslösung beim LOSLASSEN, und nicht wenn Enter dabei gedrückt wurde
         // ║      (Shift+Enter = Chat). Jede andere Taste löst sofort beim Drücken aus.
         // ║      dumpKey: 'Shift' = beide Shift-Tasten, sonst ein Tastencode, null = nicht belegt.
+        // ║ NEU: Dieselbe Auslösung kauft zusätzlich Ship-Skills (Tasten 1-8, je 6 Stufen) in fester Reihenfolge,
+        // ║      alle Tastendrücke verteilt auf SKILL_WINDOW_MS (~0,45 s). Das Skript kennt den Gem-Stand nicht:
+        // ║      es drückt immer alle 48 Tasten in Prioritätsreihenfolge, das Spiel ignoriert, was nicht bezahlbar
+        // ║      oder schon voll ist. Reihenfolge: Bullet Regen/Damage, Ship Speed, Agility/Bullet Capacity,
+        // ║      Live Capacity/Live Regen, Bullet Speed. Abschaltbar mit SKILL_BUY_ENABLED = false.
         // ║
         // ║ Schnittstellen über window (Brücken zu anderen Bereichen):
-        // ║   setzt:  window.__anonInv   (NEU darin: sniff, setRemove)
+        // ║   setzt:  window.__anonInv   (NEU darin: buySkills)
         // ║   liest:  window.sbAuto      (nur für legacyActive)
         // ║           DOM #chat-settings-overlay (Einstellungsfenster offen -> Hotkeys pausieren)
+        // ║           document.onkeydown (NEU: Tastenhandler des Spiels, wird für die Skill-Upgrades mit
+        // ║                               künstlichen Events {keyCode, altKey:false, preventDefault} aufgerufen)
         // ║ Nachrichten ans Spiel: BUY_NAME (Kauf), start_transfer / end_transfer (Gems),
-        // ║           REMOVE_NAME (Waffe löschen, NEU – Name muss einmalig eingetragen werden)
-        // ║ localStorage: anonWeaponStoreV1 (Config), anonWeaponRemoveV1 (NEU: Lösch-Nachricht)
+        // ║           REMOVE_NAME (Waffe löschen, Name muss einmalig eingetragen werden)
+        // ║ localStorage: anonWeaponStoreV1 (Config), anonWeaponRemoveV1 (Lösch-Nachricht)
         // ╚══════════════════════════════════════════════════════════════════════
 
         'use strict';
@@ -5908,6 +5915,15 @@
         const REMOVE_STORAGE_KEY = 'anonWeaponRemoveV1';
         const REMOVE_GAP_MS = 60;      // gap between two removals of one sweep
         const DUMP_WINDOW_MS = 1200;   // after Shift is released: new inventory packets are swept too, buying stays blocked
+
+        // Ship skills: the game's keys 1-8 (keyCodes 49-56), each skill can be upgraded SKILL_LEVELS times.
+        const SKILL_BUY_ENABLED = true; // false = Shift only deletes secondaries, no skill upgrades
+        const SKILL_LEVELS = 6;
+        const SKILL_WINDOW_MS = 450;    // all key presses of one skill run are spread over this time
+        const SKILL_KEYS = {
+            liveCapacity: 49, liveRegen: 50, bulletCapacity: 51, bulletRegen: 52,
+            damage: 53, bulletSpeed: 54, shipSpeed: 55, shipAgility: 56
+        };
 
         const MAX_SLOTS = 6;           // inventory slots: every missile/mine stack and every drone uses one
         const MAX_LIST = MAX_SLOTS;    // so the priority list never needs more than 6 rows
@@ -6131,7 +6147,45 @@
             if (/starblast/i.test(String(ws.url || ''))) { sock = ws; hookSend(ws); }
         }
 
-        // ---------- Shift: delete all secondaries + auto-buy off ----------
+        // ---------- Ship skills (game keys 1-8) ----------
+        // Priority order, every skill SKILL_LEVELS times:
+        //   Bullet Regen / Damage (alternating) -> Ship Speed -> Ship Agility / Bullet Capacity (alternating)
+        //   -> Live Capacity / Live Regen (alternating) -> Bullet Speed
+        // The script does not know the gem balance, so it presses every key of the list in this order. The game ignores an
+        // upgrade it cannot pay for or that is already maxed, so earlier entries get the gems first.
+        const SKILL_ORDER = (() => {
+            const seq = [];
+            const pair = (a, b) => { for (let i = 0; i < SKILL_LEVELS; i++) seq.push(a, b); };
+            const single = (a) => { for (let i = 0; i < SKILL_LEVELS; i++) seq.push(a); };
+            pair(SKILL_KEYS.bulletRegen, SKILL_KEYS.damage);
+            single(SKILL_KEYS.shipSpeed);
+            pair(SKILL_KEYS.shipAgility, SKILL_KEYS.bulletCapacity);
+            pair(SKILL_KEYS.liveCapacity, SKILL_KEYS.liveRegen);
+            single(SKILL_KEYS.bulletSpeed);
+            return seq;
+        })();
+
+        let skillsBusy = false; // a run is still going -> a second trigger would only double the key presses
+
+        // Presses the whole SKILL_ORDER list through the game's own key handler, evenly spread over SKILL_WINDOW_MS.
+        function buySkills() {
+            if (!SKILL_BUY_ENABLED || skillsBusy || typeof document.onkeydown !== 'function') return false;
+            skillsBusy = true;
+            const step = SKILL_WINDOW_MS / Math.max(1, SKILL_ORDER.length - 1);
+            SKILL_ORDER.forEach((keyCode, i) => {
+                setTimeout(() => {
+                    try {
+                        if (typeof document.onkeydown === 'function') {
+                            document.onkeydown({ keyCode, altKey: false, preventDefault() {} });
+                        }
+                    } catch (_) { /* a failed key press must not break the rest of the run */ }
+                }, Math.round(i * step));
+            });
+            setTimeout(() => { skillsBusy = false; }, SKILL_WINDOW_MS + 50);
+            return true;
+        }
+
+        // ---------- Shift: delete all secondaries + auto-buy off + buy ship skills ----------
         // One sweep removes every weapon slot of the last inventory packet, from the back to the front so the indices of
         // the remaining slots do not shift. For DUMP_WINDOW_MS after Shift is released, every new packet triggers another sweep.
         function dumpAll() {
@@ -6157,6 +6211,7 @@
             dumping = true;
             setAuto(false); // auto-buy off (and it cannot be switched on again during the sweep window)
             dumpAll();
+            buySkills();    // ship skill upgrades (once per trigger, ~SKILL_WINDOW_MS long)
             clearTimeout(dumpTimer);
             dumpTimer = setTimeout(stopDump, DUMP_WINDOW_MS);
         }
@@ -6341,6 +6396,8 @@
             // Shift = delete all secondaries: find / set the wire format of the "remove weapon" message
             sniff,
             setRemove,
+            // Ship skills: run the upgrade sequence by hand (e.g. from the console for testing)
+            buySkills,
             // for debugging in the console
             inventory, stacks, state
         };
