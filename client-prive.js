@@ -14,38 +14,40 @@
  *          Änderungen gehören in die Dateien in src/)
  * Zum Springen: nach  BLOCK: <Name>  suchen.
  *
- *     54  Spiel-Seite patchen                                 01_bootstrap/page-patch.js
- *    102  Self-Tag                                            01_bootstrap/self-tag.js
- *    182  Namensstile (Farbe, Glow, Schrift)                  02_name-styles/name-styles.js
- *    313  Kern (Log/Debug)                                    03_anonymous-panel/core.js
- *    336  Spezielle ECP-Keys                                  03_anonymous-panel/ecp-keys.js
- *    400  Namens-Markierung (unsichtbare Zeichen)             03_anonymous-panel/markers.js
- *    530  Eigener Name (Farbe/Glow-Einstellung)               03_anonymous-panel/own-name.js
- *    605  Schiffs-Presets                                     03_anonymous-panel/presets.js
- *   1042  Spieler-Erkennung                                   03_anonymous-panel/players.js
- *   1352  Namen einfärben (Canvas-Hook)                       03_anonymous-panel/canvas-names.js
- *   1533  WebSocket-Hook                                      03_anonymous-panel/websocket-hook.js
- *   1742  Panel-Gerüst (ANONYMOUS-Button, Tabs, CSS)          03_anonymous-panel/panel-ui.js
- *   2065  Survival-Timer am Button                            03_anonymous-panel/survival-timer.js
- *   2135  Start (alles zusammenschalten)                      03_anonymous-panel/startup.js
- *   2204  Spiel-Theme (Menü-Stil, Logo, Store)                04_game-theme/game-theme.js
- *   2565  Foxie-Canvas-Skin                                   05_foxie-skin/canvas-skin.js
- *   2859  Chat-Kern (Konstanten, State, Storage)              06_chat/chat-core.js
- *   2948  Chat-Einstellungen (Daten)                          06_chat/chat-settings.js
- *   3053  Nachrichten anzeigen                                06_chat/chat-messages.js
- *   3126  Squad-Alerts                                        06_chat/squad-alerts.js
- *   3169  Server-Verbindung (Socket.IO)                       06_chat/server-connection.js
- *   3427  Chatbox (UI + Eingabe)                              06_chat/chatbox.js
- *   3687  Chatbox-Position/Größe                              06_chat/chat-layout.js
- *   3835  Einstellungsfenster (/settings)                     06_chat/settings-window.js
- *   4717  Menü-Hintergrund (Falling Code)                     06_chat/wallpaper.js
- *   5178  Chat-Start/Stop + Menü-Eintrag                      06_chat/chat-start.js
- *   5310  Ally-Radar                                          07_ally-radar/radar.js
- *   5877  Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen + Skills kaufen)08_inventory/inventory.js
+ *     56  Spiel-Seite patchen                                 01_bootstrap/page-patch.js
+ *    104  Self-Tag                                            01_bootstrap/self-tag.js
+ *    184  Namensstile (Farbe, Glow, Schrift)                  02_name-styles/name-styles.js
+ *    315  Kern (Log/Debug)                                    03_anonymous-panel/core.js
+ *    338  Spezielle ECP-Keys                                  03_anonymous-panel/ecp-keys.js
+ *    402  Namens-Markierung (unsichtbare Zeichen)             03_anonymous-panel/markers.js
+ *    532  Eigener Name (Farbe/Glow-Einstellung)               03_anonymous-panel/own-name.js
+ *    607  Schiffs-Presets                                     03_anonymous-panel/presets.js
+ *   1044  Spieler-Erkennung                                   03_anonymous-panel/players.js
+ *   1354  Namen einfärben (Canvas-Hook)                       03_anonymous-panel/canvas-names.js
+ *   1535  WebSocket-Hook                                      03_anonymous-panel/websocket-hook.js
+ *   1744  Panel-Gerüst (ANONYMOUS-Button, Tabs, CSS)          03_anonymous-panel/panel-ui.js
+ *   2067  Survival-Timer am Button                            03_anonymous-panel/survival-timer.js
+ *   2137  Start (alles zusammenschalten)                      03_anonymous-panel/startup.js
+ *   2206  Spiel-Theme (Menü-Stil, Logo, Store)                04_game-theme/game-theme.js
+ *   2567  Foxie-Canvas-Skin                                   05_foxie-skin/canvas-skin.js
+ *   2861  Chat-Kern (Konstanten, State, Storage)              06_chat/chat-core.js
+ *   2950  Chat-Einstellungen (Daten)                          06_chat/chat-settings.js
+ *   3055  Nachrichten anzeigen                                06_chat/chat-messages.js
+ *   3128  Squad-Alerts                                        06_chat/squad-alerts.js
+ *   3171  Server-Verbindung (Socket.IO)                       06_chat/server-connection.js
+ *   3429  Chatbox (UI + Eingabe)                              06_chat/chatbox.js
+ *   3689  Chatbox-Position/Größe                              06_chat/chat-layout.js
+ *   3837  Einstellungsfenster (/settings)                     06_chat/settings-window.js
+ *   4719  Menü-Hintergrund (Falling Code)                     06_chat/wallpaper.js
+ *   5180  Chat-Start/Stop + Menü-Eintrag                      06_chat/chat-start.js
+ *   5312  Ally-Radar                                          07_ally-radar/radar.js
+ *   5879  Inventar + Weapon-Store (Auto-Buy, Gems verkaufen, Shift = alles löschen + Skills kaufen)08_inventory/inventory.js
+ *   6414  Gem-Farbe (gemcol)                                  09_gemcol/gemcol.js
  *
- * Hinweis: Kommentare im Code, die „Modul 1/2/3/4“ nennen, meinen:
+ * Hinweis: Kommentare im Code, die „Modul 1/2/3/4/5“ nennen, meinen:
  *   Modul 1 = 03_anonymous-panel   Modul 2 = 06_chat
  *   Modul 3 = 07_ally-radar        Modul 4 = 08_inventory
+ *   Modul 5 = 09_gemcol
  * ════════════════════════════════════════════════════════════════════ */
 
 (async function () {
@@ -6400,6 +6402,139 @@
             buySkills,
             // for debugging in the console
             inventory, stacks, state
+        };
+    })();
+
+    // ▓▓▓ BEREICH: Gem-Farbe (eigener Scope) ▓▓▓
+    // MODULE 5: Gem Color (gemcol)
+    // Standalone: recolours the gems in the game; colour pickers in the game's settings menu.
+    (function () {
+
+// ╔══════════════════════════════════════════════════════════════════════
+        // ║ BLOCK: Gem-Farbe (gemcol)
+        // ║ Datei: 09_gemcol/gemcol.js    Bereich: Gem-Farbe
+        // ║ Verändert die Farbe (und den Glanz) der Gems im Spiel und fügt zwei Farbwähler
+        // ║ ("Gem Color", "Gem Shine") in das Einstellungsmenü des Spiels ein.
+        // ║
+        // ║ Robust gegen Timing/Überschreiben:
+        // ║   - Hook: sucht die Gem-Klasse alle 100 ms und prüft danach weiter, ob getModelInstance
+        // ║     noch unser Wrapper ist (falls das Spiel sie ersetzt, wird neu eingehängt).
+        // ║   - Menü: wird alle 250 ms geprüft (nicht nur bei DOM-Änderungen) und neu eingefügt,
+        // ║     wenn das Spiel das Menü neu aufbaut. Zusätzlich ein MutationObserver für schnelle Reaktion.
+        // ║
+        // ║ Eigenständig: braucht nichts aus anderen Blöcken.
+        // ║ Keine Konsolen-Ausgaben. Schnittstellen über window:
+        // ║   setzt:  window.__gemcol  (nur Debug: __gemcol.diag() in der Konsole)
+        // ║ localStorage: gemcolor (Farbe), gemshine (Glanzfarbe), als JSON-String gespeichert
+        // ╚══════════════════════════════════════════════════════════════════════
+
+        'use strict';
+
+        // Standardfarben aus dem Client-Theme (Mint-Akzent #1fd39b, heller Glanz #a3ffe2)
+        const GEM_DEFAULT_COLOR = '#1fd39b';
+        const GEM_DEFAULT_SHINE = '#a3ffe2';
+
+        const gemState = { hookClass: null, hookInstalledAt: 0, rewraps: 0, menuInjectedAt: 0, menuInjects: 0, scans: 0 };
+
+        function gemGet(key, def) {
+            try { return JSON.parse(localStorage.getItem(key)) || def; } catch (_) { return def; }
+        }
+
+        // ---------- Gem-Material einfärben ----------
+        function gemWrap(C) {
+            const current = C.prototype.getModelInstance;
+            if (typeof current !== 'function' || current.__gemcol) return false;
+            const wrapped = function () {
+                const res = current.apply(this, arguments);
+                try {
+                    this.material.color.set(gemGet('gemcolor', GEM_DEFAULT_COLOR));
+                    this.material.specular.set(gemGet('gemshine', GEM_DEFAULT_SHINE));
+                } catch (_) {}
+                return res;
+            };
+            wrapped.__gemcol = true;
+            C.prototype.getModelInstance = wrapped;
+            return true;
+        }
+
+        function gemFindClass() {
+            gemState.scans++;
+            for (const i in window) {
+                try {
+                    const C = window[i];
+                    if (C && C.prototype && typeof C.prototype.createModel === 'function' &&
+                        C.prototype.createModel.toString().includes('Crystal')) return C;
+                } catch (_) {}
+            }
+            return null;
+        }
+
+        function gemHookTick() {
+            try {
+                if (!gemState.hookClass) {
+                    const C = gemFindClass();
+                    if (!C) return;
+                    gemState.hookClass = C;
+                    if (gemWrap(C)) gemState.hookInstalledAt = Date.now();
+                    return;
+                }
+                // Wurde die Methode vom Spiel ersetzt? Dann neu einhängen.
+                if (gemWrap(gemState.hookClass)) gemState.rewraps++;
+            } catch (_) {}
+        }
+        setInterval(gemHookTick, 100);
+
+        // ---------- Farbwähler im Menü ----------
+        function gemOption(id, label, def) {
+            const div = document.createElement('div');
+            div.className = 'option';
+            div.setAttribute('data-gemcol', id);
+            div.innerHTML = label + '<div class="range"><input type="color" style="width:130px;border:transparent;background:transparent"><span></span></div>';
+            const input = div.querySelector('input');
+            const text = div.querySelector('span');
+            input.value = text.textContent = gemGet(id, def);
+            input.oninput = () => {
+                text.textContent = input.value;
+                try { localStorage.setItem(id, JSON.stringify(input.value)); } catch (_) {}
+            };
+            div.id = id;
+            return div;
+        }
+
+        function gemInjectMenu() {
+            try {
+                const checkbox = document.querySelector('.option input[type=checkbox]');
+                const first = checkbox && checkbox.closest('.option');
+                const box = first && first.parentElement;
+                if (!box || box.querySelector('[data-gemcol]')) return;
+                box.append(gemOption('gemcolor', 'Gem Color', GEM_DEFAULT_COLOR), gemOption('gemshine', 'Gem Shine', GEM_DEFAULT_SHINE));
+                gemState.menuInjectedAt = Date.now();
+                gemState.menuInjects++;
+            } catch (_) {}
+        }
+
+        // Die Seite wird beim Start neu geschrieben (document.write): der Observer muss am
+        // aktuellen documentElement hängen und wird bei Bedarf neu angehängt.
+        let gemObserved = null;
+        const gemObserver = new MutationObserver(gemInjectMenu);
+        function gemMenuTick() {
+            const root = document.documentElement;
+            if (root && root !== gemObserved) {
+                gemObserver.disconnect();
+                gemObserver.observe(root, { childList: true, subtree: true });
+                gemObserved = root;
+            }
+            gemInjectMenu();
+        }
+        setInterval(gemMenuTick, 250);
+
+        window.__gemcol = {
+            diag: () => ({
+                hookClassFound: !!gemState.hookClass, hookInstalledAt: gemState.hookInstalledAt, rewraps: gemState.rewraps,
+                menuInjectedAt: gemState.menuInjectedAt, menuInjects: gemState.menuInjects, classScans: gemState.scans,
+                menuFound: !!document.querySelector('.option input[type=checkbox]'), pickersInDom: document.querySelectorAll('[data-gemcol]').length,
+                color: gemGet('gemcolor', GEM_DEFAULT_COLOR), shine: gemGet('gemshine', GEM_DEFAULT_SHINE)
+            })
         };
     })();
 })();
