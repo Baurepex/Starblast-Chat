@@ -77,12 +77,34 @@ function createSecurity() {
     enabled,
 
     // Erfolgreiche Verifizierung (neue Verbindung)
-    notifyJoin({ code, username, ip, activeWithCode }) {
-      const key = code + '|' + username;
+        // Erfolgreiche Verifizierung (neue Verbindung)
+    // otherNames: Namen anderer gleichzeitig aktiver Verbindungen mit demselben Code
+    notifyJoin({ code, username, ip, otherNames = [] }) {
+      const conflict = otherNames.length > 0;
+      const key = code + '|' + username + '|' + (conflict ? 'c' : 'ok');
       const now = Date.now();
       if (now - (lastSent.get(key) || 0) < DEDUPE_MS) return;
       lastSent.set(key, now);
       if (lastSent.size > 2000) for (const [k, t] of lastSent) if (now - t > DEDUPE_MS) lastSent.delete(k);
+
+      const fields = [
+        { name: 'Code', value: '`' + clean(code, 9) + '`', inline: true },
+        { name: 'Name', value: '`' + clean(username, 24) + '`', inline: true }
+      ];
+      if (conflict) {
+        fields.push({
+          name: 'Gleichzeitig aktiv als',
+          value: [...new Set(otherNames)].slice(0, 5).map((n) => '`' + clean(n, 24) + '`').join(', '),
+          inline: false
+        });
+      }
+      if (LOG_IP) fields.push({ name: 'IP', value: '`' + clean(ip, 64) + '`', inline: true });
+      enqueue({
+        title: conflict ? '⚠️ Code gleichzeitig mit anderem Namen aktiv' : '✅ Client-Join',
+        color: conflict ? 0xffd23f : 0x1fd39b,
+        fields
+      });
+    },
 
       const fields = [
         { name: 'Code', value: '`' + clean(code, 9) + '`', inline: true },
