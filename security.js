@@ -23,7 +23,7 @@ function createSecurity() {
   if (WEBHOOK_URL && !WEBHOOK_OK) console.error('[security] DISCORD_WEBHOOK_URL hat ein ungültiges Format.');
   console.log('[security] Discord-Meldungen: ' + (enabled ? 'an' : 'aus'));
 
-  const lastSent = new Map(); // "code|name" -> timestamp
+  const lastSent = new Map(); // Schlüssel -> timestamp
   const queue = [];
   let busy = false;
 
@@ -77,7 +77,6 @@ function createSecurity() {
     enabled,
 
     // Erfolgreiche Verifizierung (neue Verbindung)
-        // Erfolgreiche Verifizierung (neue Verbindung)
     // otherNames: Namen anderer gleichzeitig aktiver Verbindungen mit demselben Code
     notifyJoin({ code, username, ip, otherNames = [] }) {
       const conflict = otherNames.length > 0;
@@ -102,19 +101,6 @@ function createSecurity() {
       enqueue({
         title: conflict ? '⚠️ Code gleichzeitig mit anderem Namen aktiv' : '✅ Client-Join',
         color: conflict ? 0xffd23f : 0x1fd39b,
-        fields
-      });
-    },
-
-      const fields = [
-        { name: 'Code', value: '`' + clean(code, 9) + '`', inline: true },
-        { name: 'Name', value: '`' + clean(username, 24) + '`', inline: true },
-        { name: 'Aktive Verbindungen mit diesem Code', value: String(activeWithCode), inline: true }
-      ];
-      if (LOG_IP) fields.push({ name: 'IP', value: '`' + clean(ip, 64) + '`', inline: true });
-      enqueue({
-        title: activeWithCode > 1 ? '⚠️ Client-Join (Code mehrfach aktiv)' : '✅ Client-Join',
-        color: activeWithCode > 1 ? 0xffd23f : 0x1fd39b,
         fields
       });
     },
