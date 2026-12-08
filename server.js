@@ -10,6 +10,9 @@
  *   SHOW_ALLY_ARROWS Optional. true/false. Standard: true
  *                    Schaltet die Ally-Pfeile am Bildschirmrand ein/aus.
  *                    Allys auf dem Radar/der Minimap bleiben immer sichtbar.
+ *   DISCORD_WEBHOOK_URL     Optional. Security-Block: Client-Joins an Discord melden.
+ *   SECURITY_NOTIFY_FAILED  Optional. true = auch falsche Code-Versuche melden.
+ *   SECURITY_LOG_IP         Optional. true = IP in den Meldungen.
  *   PORT             Wird von Render automatisch gesetzt
  */
 
@@ -17,6 +20,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const sharedPresets = require('./shared-presets').createStore();
+const security = require('./security').createSecurity();
 
 // ---------- Konfiguration ----------
 const PORT = process.env.PORT || 3000;
@@ -209,7 +213,7 @@ const io = new Server(server, {
 
 // ---------- Chat-Zustand ----------
 const history = [];          // letzte Nachrichten
-const users = new Map();     // socket.id -> { username }
+const users = new Map();     // socket.id -> { username, code, ... }
 
 function broadcastOnline() {
   const names = [...users.values()].map((u) => u.username);
@@ -242,6 +246,7 @@ io.on('connection', (socket) => {
 
     if (!CODE_REGEX.test(code) || !VALID_CODES.has(code)) {
       registerFailure(ip);
+      security.notifyFailed({ username: cleanName(data && data.username), ip });
       socketFails += 1;
       socket.emit('verifyFailed', { message: 'Invalid code.', invalid: true });
       if (socketFails >= MAX_FAILS_PER_SOCKET) socket.disconnect(true);
@@ -255,7 +260,14 @@ io.on('connection', (socket) => {
     const wasVerified = users.has(socket.id);
 
     socket.join('verified');
-    users.set(socket.id, { username });
+    // Bei erneuter Verifizierung desselben Sockets bleiben gesetzte Felder (nameStyle, gid, ...) erhalten.
+    const previous = users.get(socket.id);
+    users.set(socket.id, previous ? { ...previous, username, code } : { username, code });
+
+    if (!wasVerified) {
+      const activeWithCode = [...users.values()].filter((u) => u.code === code).length;
+      security.notifyJoin({ code, username, ip, activeWithCode });
+    }
 
     socket.emit('verifySuccess', { message: 'Verified' });
     // Server-Einstellungen für den Client (kommt vor welcome/allyPos an).
