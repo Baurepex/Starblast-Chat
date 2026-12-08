@@ -265,9 +265,12 @@ io.on('connection', (socket) => {
     users.set(socket.id, previous ? { ...previous, username, code } : { username, code });
 
     if (!wasVerified) {
-      const activeWithCode = [...users.values()].filter((u) => u.code === code).length;
-      security.notifyJoin({ code, username, ip, activeWithCode });
-    }
+  // Andere aktive Verbindungen mit demselben Code, aber anderem Namen
+  const otherNames = [...users.entries()]
+    .filter(([id, u]) => id !== socket.id && u.code === code && u.username !== username)
+    .map(([, u]) => u.username);
+  security.notifyJoin({ code, username, ip, otherNames });
+}
 
     socket.emit('verifySuccess', { message: 'Verified' });
     // Server-Einstellungen für den Client (kommt vor welcome/allyPos an).
