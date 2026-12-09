@@ -680,6 +680,16 @@
         "shipColor": "300",
         "lastNickname": "ꕤ ᘖ ᕓ𐌔 𐌀𐌋𐌋 ꕤ"
       }
+    },
+    {
+      "name": "DANKE",
+      "preset": {
+        "badge": "pirate",
+        "finish": "carbon",
+        "laser": "0",
+        "shipColor": "300",
+        "lastNickname": "ꕤ ᗪᗩᑎᏦᎬ ꕤ"
+      }
     }
   ]
 }
