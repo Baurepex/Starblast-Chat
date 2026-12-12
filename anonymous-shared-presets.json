@@ -690,6 +690,16 @@
         "shipColor": "300",
         "lastNickname": "ꕤ ᗪᗩᑎᏦᎬ ꕤ"
       }
+    },
+    {
+      "name": "ECP - ﴾Ⓐ﴿ 🇽-🇨🇴🇷🇪",
+      "preset": {
+        "badge": "alliance",
+        "finish": "titanium",
+        "laser": "0",
+        "shipColor": "234",
+        "lastNickname": "﴾Ⓐ﴿ 🇽-🇨🇴🇷🇪"
+      }
     }
   ]
 }
