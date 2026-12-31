@@ -3,7 +3,6 @@
 // @namespace    Anonymous
 // @version      1.2
 // @description  Have fun
-// @author       Xixioso, Hiraeth
 // @license
 // @match        https://starblast.io/*
 // @run-at       document-start
