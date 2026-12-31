@@ -53,4 +53,4 @@ The result is written to `dist/anon-client.user.js`. Edit the files in `src/`, n
 
 ## Credits
 
-- Made by **Xixioso** and **Hiraeth**
+
